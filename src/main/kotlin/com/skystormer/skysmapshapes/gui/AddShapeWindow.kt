@@ -335,7 +335,7 @@ object AddShapeWindow {
         }
         ScreenMouseEvents.allowMouseScroll(map).register { s, mx, my, _, _ -> !(screen === s && inside(mx, my)) }
         ScreenKeyboardEvents.allowKeyPress(map).register { s, event -> if (screen === s) key(event) else true }
-        ScreenEvents.afterExtract(map).register { s, graphics, mx, my, _ -> if (screen === s) frame(graphics, mx, my) }
+        ScreenEvents.afterExtract(map).register { s, graphics -> if (screen === s) frame(graphics, graphics.mouseX(), graphics.mouseY()) }
         ScreenEvents.remove(map).register { s -> if (screen === s) close() }
     }
 
@@ -646,7 +646,7 @@ object AddShapeWindow {
             button = event.buttonInfo()
             return event.button() == InputConstants.MOUSE_BUTTON_LEFT
         }
-        if (Screens.getWidgets(s).any { it.visible && it.isMouseOver(mx, my) }) return true
+        if (Screens.getWidgets(s).any { it.isVisible && it.isMouseOver(mx, my) }) return true
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false
         if (tracking) {
             tracking = false
@@ -909,7 +909,7 @@ object AddShapeWindow {
             lines.take(3).forEachIndexed { i, line ->
                 graphics.text(font, line, PAD, hintTop + i * LINE, if (AddShapeWindow.message != null) 0xFFFFD27A.toInt() else LABEL, false)
             }
-            for (widget in widgets) widget.extractRenderState(graphics, lx, ly, partialTick)
+            DockPanel.withMouse(graphics, lx, ly) { for (widget in widgets) widget.extractRenderState(graphics) }
         }
 
         override fun clickLocal(lx: Double, ly: Double): Click {
@@ -933,7 +933,9 @@ object AddShapeWindow {
             active = enabled
         }
 
-        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+            val mouseX = graphics.mouseX()
+            val mouseY = graphics.mouseY()
             val font = font()
             val hovered = isMouseOver(mouseX.toDouble(), mouseY.toDouble())
             val on = lit()

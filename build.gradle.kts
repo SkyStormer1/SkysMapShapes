@@ -126,6 +126,7 @@ tasks.jar {
 // Optional: -PnotIde, for testing with MiniHUD. Its library MaLiLib turns on Minecraft's
 // IS_RUNNING_IN_IDE in any development environment, and the stricter render checks that brings
 // crash the game on some graphics drivers. This asks the mod to turn it back off (dev only).
+// 26.4 has no such switch any more, so there the property does nothing.
 if (hasProperty("notIde")) {
     tasks.withType<JavaExec>().configureEach { jvmArgs("-Dskysmapshapes.notIde=true") }
 }

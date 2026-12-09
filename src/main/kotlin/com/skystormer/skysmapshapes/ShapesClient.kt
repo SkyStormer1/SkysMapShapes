@@ -15,7 +15,6 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.loader.api.FabricLoader
-import net.minecraft.SharedConstants
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.resources.Identifier
@@ -34,11 +33,6 @@ object ShapesClient : ClientModInitializer {
     )
 
     override fun onInitializeClient() {
-        // Development testing only (gradle runClient -PnotIde): see build.gradle.kts. Never set otherwise.
-        if (FabricLoader.getInstance().isDevelopmentEnvironment && System.getProperty("skysmapshapes.notIde") != null) {
-            SharedConstants.IS_RUNNING_IN_IDE = false
-            Log.info("Development client: IS_RUNNING_IN_IDE turned off for MaLiLib")
-        }
         Config.load()
         KeyMappingHelper.registerKeyMapping(listKey)
 

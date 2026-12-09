@@ -1,6 +1,7 @@
 package com.skystormer.skysmapshapes.gui
 
 import com.mojang.blaze3d.platform.InputConstants
+import com.skystormer.skysmapshapes.mixin.GuiGraphicsMouseAccessor
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.fabricmc.loader.api.FabricLoader
@@ -301,7 +302,10 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     private fun localX(mouseX: Double) = (mouseX - x) / scale
     private fun localY(mouseY: Double) = (mouseY - y) / scale
 
-    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+        val mouseX = graphics.mouseX()
+        val mouseY = graphics.mouseY()
+        val partialTick = graphics.partialTicks()
         layout()
         if (drag == Drag.NONE) persist()
         val idle = drag == Drag.NONE
@@ -541,6 +545,21 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     }
 
     companion object {
+        /** Draws [draw] with the mouse at [x], [y] for the widgets in it (26.4 widgets read it from [graphics]). */
+        fun withMouse(graphics: GuiGraphicsExtractor, x: Int, y: Int, draw: () -> Unit) {
+            val mouse = graphics as GuiGraphicsMouseAccessor
+            val oldX = mouse.`skysmapshapes$mouseX`()
+            val oldY = mouse.`skysmapshapes$mouseY`()
+            mouse.`skysmapshapes$setMouseX`(x)
+            mouse.`skysmapshapes$setMouseY`(y)
+            try {
+                draw()
+            } finally {
+                mouse.`skysmapshapes$setMouseX`(oldX)
+                mouse.`skysmapshapes$setMouseY`(oldY)
+            }
+        }
+
         /**
          * Shows [text] as a tooltip near the mouse, kept wholly on screen. Vanilla only keeps a
          * tooltip off the right and bottom edges, so at a big GUI scale a long one ran off the top

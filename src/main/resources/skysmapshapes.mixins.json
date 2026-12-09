@@ -5,6 +5,7 @@
   "client": [
     "BeaconRendererMixin",
     "ClientLevelMixin",
+    "GuiGraphicsMouseAccessor",
     "GuiMapMixin",
     "WaypointReaderMixin"
   ],

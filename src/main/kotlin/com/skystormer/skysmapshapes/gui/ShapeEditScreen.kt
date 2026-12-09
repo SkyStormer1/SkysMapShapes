@@ -317,7 +317,7 @@ class ShapeEditScreen private constructor(
 
         // Keep, undo, and the one that throws it away, always in the same places.
         val keep = Button.builder(Component.literal(if (existing == null) "Add" else "Save")) { save() }
-        val extra: Button.Builder? =
+        val extra: Button.Builder<*>? =
             if (existing != null) Button.builder(Component.literal("Delete…")) { MapMenus.confirmDelete(parent, existing) } else null
         if (extra == null) {
             val half = (WIDTH - GAP) / 2

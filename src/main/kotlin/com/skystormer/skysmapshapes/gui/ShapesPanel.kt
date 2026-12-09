@@ -66,7 +66,7 @@ object ShapesPanel {
 
         // Xaero zooms on the wheel before any widget hears of it; over the panel, it scrolls instead.
         ScreenMouseEvents.allowMouseScroll(screen).register { _, mouseX, mouseY, _, amount ->
-            if (popup == null && panel.visible && panel.isMouseOver(mouseX, mouseY)) {
+            if (popup == null && panel.isVisible && panel.isMouseOver(mouseX, mouseY)) {
                 panel.scroll(amount)
                 false
             } else true
@@ -77,7 +77,7 @@ object ShapesPanel {
                 open.click(s, event.x(), event.y())
                 return@register false
             }
-            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && panel.visible && panel.isMouseOver(event.x(), event.y())) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && panel.isVisible && panel.isMouseOver(event.x(), event.y())) {
                 panel.shapeAt(event.x(), event.y())?.let { popup = Popup.of(s, it, event.x().toInt(), event.y().toInt()) }
                 return@register false
             }
@@ -90,8 +90,8 @@ object ShapesPanel {
             } else true
         }
         // Drawn after everything else on the screen, so no panel or map element covers it.
-        ScreenEvents.afterExtract(screen).register { _, graphics, mouseX, mouseY, _ ->
-            popup?.draw(graphics, mouseX, mouseY)
+        ScreenEvents.afterExtract(screen).register { _, graphics ->
+            popup?.draw(graphics, graphics.mouseX(), graphics.mouseY())
         }
         ScreenEvents.remove(screen).register { popup = null }
     }
