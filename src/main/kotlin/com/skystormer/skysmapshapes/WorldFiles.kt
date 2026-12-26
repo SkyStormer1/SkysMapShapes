@@ -64,10 +64,10 @@ object WorldFiles {
 
     private fun move(folder: Path, before: String, key: String, others: List<String>) {
         val old = folder.resolve("$before.json")
-        // Everything kept beside it goes along, but what could be a world's whose key only starts the same.
+        // What this mod keeps beside it goes along. Not all that starts the same: `Test.21.json` is a world's called Test.21.
         val longer = others.filter { it.startsWith("$before.") }
         val files = Files.list(folder).use { all ->
-            all.filter { Files.isRegularFile(it) && (it == old || it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
+            all.filter { Files.isRegularFile(it) && (it == old || it.name.startsWith("$before.json.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         // The shapes last: until they are there, this is tried again.
         for (file in files.sortedBy { it == old }) {

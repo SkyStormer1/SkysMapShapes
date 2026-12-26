@@ -261,6 +261,15 @@ class WorldsTest {
     }
 
     @Test
+    fun aWorldWhoseNameGoesOnAfterADotKeepsItsFile(@TempDir folder: Path) {
+        // Both as they were named by the list, their folders called something else.
+        Files.writeString(folder.resolve("singleplayer-Test.json"), "mine")
+        Files.writeString(folder.resolve("singleplayer-Test.21.json"), "another's")
+        WorldFiles.takeOver(folder, "New World", "Test", listOf("New World", "Another"))
+        assertEquals(listOf("singleplayer-Test.21.json", "${WorldFiles.ofSave("New World")}.json").sorted(), files(folder))
+    }
+
+    @Test
     fun aFileOfAnotherWorldIsNeverTaken(@TempDir folder: Path) {
         Files.writeString(folder.resolve("singleplayer-New_World.json"), "the first's")
         WorldFiles.takeOver(folder, "New World (1)", "New World", listOf("New World", "New World (1)"))
