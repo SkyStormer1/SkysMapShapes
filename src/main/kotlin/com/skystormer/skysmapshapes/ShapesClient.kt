@@ -144,6 +144,7 @@ object ShapesClient : ClientModInitializer {
     private fun leave() {
         ShapeStore.close()
         MiniHudShapes.clear()
+        MapShapes.clear()
         ShapeShare.clear()
         ShapeHover.clear()
         SpawnProofing.reset()

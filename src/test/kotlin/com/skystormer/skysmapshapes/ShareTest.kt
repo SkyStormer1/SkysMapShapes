@@ -247,6 +247,18 @@ class ShareTest {
         assertEquals(256, "tell Steve ".length + ShapeShare.roomFor("Steve"))
     }
 
+    /** What fits in a line of chat can be added from it, however long its code gets. */
+    @Test
+    fun theLongestLineCanStillBeAdded() {
+        val json = JsonParser.parseString("""{"type":"octagon_pyramid","display_name":"${"\u4e16".repeat(60)}","origin_x":-10000.5,"origin_y":60.0,"origin_z":-19000.5,
+            "bottom_radius":40.0,"top_radius":3.0,"height":32,"direction":"up"}""").asJsonObject
+        val line = ShapeShare.message(MiniHudShapes.parse(json, "minecraft:the_nether")!!)
+        assertTrue(line.length <= 256)
+        val got = ShapeShare.readLine(line)!!.second
+        assertNotNull(got.miniHudSizes)
+        assertEquals(got.shape, ShapeShare.decode(ShapeShare.encode(got))?.shape?.copy(id = got.shape.id))
+    }
+
     /** The finished JSON is counted the same way as the outline it was made from, so both checks agree. */
     @Test
     fun blocksCountedFromTheJsonMatchTheOutline() {

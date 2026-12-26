@@ -248,7 +248,7 @@ object ShapeShare {
 
     /** A shared shape from a code, or null if it is not one of ours or is damaged. */
     fun decode(code: String): Shared? = try {
-        if (code.length > MAX_LINE) throw IllegalArgumentException("too long")
+        if (code.length > MAX_CODE) throw IllegalArgumentException("too long")
         val json = JsonParser.parseString(String(decoder.decode(code.trim()), Charsets.UTF_8)).asJsonObject
         val type = Shape.Type.valueOf(json.get("t").asString.uppercase())
         // The same checks as a line of chat: a server can send a click that runs the command
@@ -432,6 +432,9 @@ object ShapeShare {
 
     /** Beyond this a line cannot be one of ours, whatever it holds. */
     private const val MAX_LINE = 512
+
+    /** The longest code read. Coded, a line grows: letters outside English to three bytes, and every three bytes to four letters. */
+    private const val MAX_CODE = 4096
     private const val MAX_COMMAND = 256
 
     /** Ticks between private messages: half a second, which no server counts as spam. */

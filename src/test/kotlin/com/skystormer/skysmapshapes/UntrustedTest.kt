@@ -27,6 +27,9 @@ class UntrustedTest {
         assertFalse(circle(radius = 1e300).isValid())
         assertFalse(circle(radius = -5.0).isValid())
         assertFalse(circle(x = Int.MAX_VALUE).isValid())
+        assertFalse(circle(x = Int.MIN_VALUE).isValid(), "it has no absolute value")
+        assertTrue(circle(x = -Shape.MAX_COORDINATE).isValid())
+        assertNull(ShapeShare.readLine("Map shape Far: circle r5 at -2147483648 0 (Overworld)"))
     }
 
     @Test

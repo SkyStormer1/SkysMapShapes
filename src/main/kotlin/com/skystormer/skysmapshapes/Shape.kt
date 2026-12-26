@@ -124,7 +124,8 @@ data class Shape(
             Sized.RADIUS -> size(radius)
             Sized.WIDTH_LENGTH -> size(width) && size(length)
         }
-        return sized && Math.abs(x) <= MAX_COORDINATE && Math.abs(z) <= MAX_COORDINATE &&
+        // Not by the absolute value: the lowest whole number there is has none, and would pass.
+        return sized && x in -MAX_COORDINATE..MAX_COORDINATE && z in -MAX_COORDINATE..MAX_COORDINATE &&
             (y == null || y in -MAX_HEIGHT..MAX_HEIGHT) && label.length <= MAX_LABEL &&
             lineWidth.isFinite() && Dimensions.isId(dimension)
     }

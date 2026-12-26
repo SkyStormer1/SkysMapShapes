@@ -124,7 +124,7 @@ another dimension), and you choose how it stands up:
 Cylinders, prisms and boxes are 256 blocks tall, centred on that height; spheres and ellipsoids are
 centred on it; cones and pyramids rise from it, as tall as they are wide from the middle. All of it
 can be changed afterwards in MiniHUD's editor. MiniHUD's ellipsoids are at most 2048 blocks north to
-south, so a longer ellipse stays on this mod's map, and you are warned before moving a shape so big
+south and its boxes 10,000 on any side, so anything longer stays on this mod's map, and you are warned before moving a shape so big
 that MiniHUD drawing it may slow the game.
 
 ## Experimental
@@ -156,7 +156,7 @@ Beacons, under three headings:
 1. [Fabric Loader](https://fabricmc.net/use/) for Minecraft 26.3.
 2. [Fabric API](https://modrinth.com/mod/fabric-api) and
    [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin).
-3. [Xaero's World Map](https://modrinth.com/mod/xaeros-world-map).
+3. [Xaero's World Map](https://modrinth.com/mod/xaeros-world-map) 1.47.0 or newer.
 4. **[This mod's jar](https://github.com/SkyStormer1/SkysMapShapes/releases/latest)**, into your
    `mods` folder.
 

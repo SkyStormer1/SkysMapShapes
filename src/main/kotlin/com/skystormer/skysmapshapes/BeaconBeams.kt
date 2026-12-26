@@ -45,8 +45,14 @@ object BeaconBeams {
     /** The beacons standing in each block column (x and z), so a changed block finds the beams it can affect. */
     private val columns = HashMap<Long, ArrayList<BlockPos>>()
 
-    /** Each beacon's beam as last read, by packed position; one is dropped when a block in its column changes. */
+    /** Each beacon's beam as last read, by packed position; one is read again when a block in its column changes. */
     private val made = HashMap<Long, Beam>()
+
+    /**
+     * Beams in [made] to read again, still drawn as they were until their turn comes. Thrown away
+     * instead, all but the first [BEAMS_PER_TICK] blinked off at every safety check.
+     */
+    private val stale = HashSet<Long>()
 
     /** Chunks to scan, nearest first: ones in range not yet scanned, and ones where a beacon was placed or broken. */
     private val pending = ArrayDeque<Long>()
@@ -78,7 +84,7 @@ object BeaconBeams {
             if (Config.beaconMinY != seenLow || Config.beaconMaxY != seenHigh) {
                 seenLow = Config.beaconMinY
                 seenHigh = Config.beaconMaxY
-                made.clear()
+                stale.addAll(made.keys)
                 rebuild = true
             }
             val here = player.blockPosition()
@@ -90,7 +96,7 @@ object BeaconBeams {
             if (safetyNet.due()) {
                 rescan.addAll(chunkBeacons.keys)
                 pending.addAll(chunkBeacons.keys)
-                made.clear()
+                stale.addAll(made.keys)
             }
             scanSome(level)
             if (rebuild) rebuildBeams(level, here)
@@ -103,6 +109,7 @@ object BeaconBeams {
         chunkBeacons.clear()
         columns.clear()
         made.clear()
+        stale.clear()
         pending.clear()
         rescan.clear()
         beams = emptyList()
@@ -144,8 +151,14 @@ object BeaconBeams {
             // Not loaded yet: left alone, and tried again at the next plan.
             val chunk = level.chunkSource.getChunk((key shr 32).toInt(), key.toInt(), false) ?: continue
             scans++
+            val beams = chunkBeacons[key].orEmpty().mapNotNull { made[it.asLong()] }
             forgetChunk(key)
             val found = beaconsIn(chunk)
+            // One still standing keeps its beam until it is read again.
+            for (beam in beams) if (beam.pos in found) {
+                made[beam.pos.asLong()] = beam
+                stale.add(beam.pos.asLong())
+            }
             chunkBeacons[key] = found
             for (beacon in found) columns.getOrPut(chunkKey(beacon.x, beacon.z)) { ArrayList() }.add(beacon)
             rescan.remove(key)
@@ -157,6 +170,7 @@ object BeaconBeams {
         val old = chunkBeacons.remove(key) ?: return
         for (beacon in old) {
             made.remove(beacon.asLong())
+            stale.remove(beacon.asLong())
             val column = chunkKey(beacon.x, beacon.z)
             columns[column]?.let { it.remove(beacon); if (it.isEmpty()) columns.remove(column) }
         }
@@ -178,12 +192,15 @@ object BeaconBeams {
         for (beacon in picked) {
             val key = beacon.asLong()
             var beam = made[key]
-            if (beam == null) {
-                if (budget == 0) { rebuild = true; continue }
-                budget--
-                beam = beamOf(level, beacon)
-                made[key] = beam
+            if (beam == null || key in stale) {
+                if (budget > 0) {
+                    budget--
+                    beam = beamOf(level, beacon)
+                    made[key] = beam
+                    stale.remove(key)
+                } else rebuild = true
             }
+            if (beam == null) continue
             out.add(beam)
         }
         beams = out
@@ -202,7 +219,7 @@ object BeaconBeams {
         }
         columns[chunkKey(pos.x, pos.z)]?.let { beacons ->
             for (beacon in beacons) {
-                if (pos.y > beacon.y && made.remove(beacon.asLong()) != null) rebuild = true
+                if (pos.y > beacon.y && beacon.asLong() in made && stale.add(beacon.asLong())) rebuild = true
             }
         }
     }
