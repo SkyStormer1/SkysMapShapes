@@ -108,6 +108,73 @@ class WorldsTest {
     }
 
     @Test
+    fun aShapeIsMovedToTheWorldYouAreInAndBack() {
+        ShapeStore.put(circle("a"))
+        ShapeStore.put(circle("b"))
+        settle(overworld to lobby)
+        val a = ShapeStore.byId("a")!!
+        assertTrue(ShapeStore.canMoveHere(a))
+        assertEquals(1, ShapeStore.moveHere(listOf(a)))
+        assertEquals(listOf("a"), shown())
+        assertEquals(0, ShapeStore.moveHere(ShapeStore.all.filter { it.id == "a" }), "it is here already")
+        settle(overworld to main)
+        assertEquals(listOf("b"), shown())
+        assertEquals(1, ShapeStore.moveHere(ShapeStore.all))
+        assertEquals(listOf(circle("a"), circle("b")), ShapeStore.all, "just as they were")
+    }
+
+    @Test
+    fun nothingMovesToAWorldThatIsNotKnown() {
+        Worlds.open(mapOf(overworld to main, nether to main))
+        val there = circle("n").copy(dimension = nether, world = lobby)
+        ShapeStore.put(circle("a"))
+        ShapeStore.put(there)
+        settle(overworld to lobby, nether to "")
+        assertFalse(ShapeStore.canMoveHere(there), "the map has no world for the Nether yet")
+        assertNull(Worlds.of(nether), "and none is not another one")
+        // Xaero is choosing again, as when a map is being picked by hand.
+        Worlds.take(WorldReading(mapOf(overworld to lobby), settled = false, byHand = true), overworld)
+        assertEquals(0, ShapeStore.moveHere(ShapeStore.all))
+        assertFalse(ShapeStore.offerMove())
+    }
+
+    @Test
+    fun movingThemAllIsOfferedOnceAndMovesNothingByItself(@TempDir folder: Path) {
+        val file = folder.resolve("net.json")
+        ShapeStore.openAt(file, "net")
+        ShapeStore.put(circle("a"))
+        ShapeStore.put(circle("n").copy(dimension = nether))
+        settle(overworld to main)
+        assertFalse(ShapeStore.offerMove(), "one world so far")
+        settle(overworld to lobby)
+        assertTrue(ShapeStore.offerMove())
+        assertEquals(emptyList<String>(), shown(), "not moved by asking")
+        assertFalse(ShapeStore.offerMove())
+        ShapeStore.openAt(file, "net")
+        settle(overworld to lobby)
+        assertFalse(ShapeStore.offerMove(), "nor asked again next time")
+        // The line in chat can still be clicked. The Nether's stays: which world its map is of is not known.
+        assertEquals(1, ShapeStore.moveAllHere())
+        assertEquals(listOf("a"), shown())
+        assertNull(ShapeStore.byId("n")!!.world)
+        settle(overworld to main)
+        assertEquals(1, ShapeStore.moveAllHere(), "and back with the same click")
+        assertEquals(listOf("a"), shown())
+    }
+
+    @Test
+    fun shapesInBothWorldsAreNeverMixedByOneClick() {
+        ShapeStore.put(circle("main"))
+        ShapeStore.put(circle("lobby", lobby))
+        settle(overworld to lobby)
+        assertFalse(ShapeStore.offerMove())
+        assertEquals(0, ShapeStore.moveAllHere())
+        assertEquals(listOf("lobby"), shown())
+        settle(overworld to "mw9,1,9")
+        assertEquals(0, ShapeStore.moveAllHere(), "nor those of two others")
+    }
+
+    @Test
     fun nothingIsSettledBeforeTheFileIsRead() {
         Worlds.leave()
         settle(overworld to main)

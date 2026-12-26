@@ -164,14 +164,22 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
             }
             row(hide.build())
             x += buttonWidth + GAP
-            val go = Button.builder(Component.literal("Go to")) { goTo(shape) }.bounds(x, y, buttonWidth, ROW)
+            // It cannot be gone to from here, so one in another world of the server has moving in that place.
+            val elsewhere = (shape as? Shape)?.takeIf { !ShapeStore.inThisWorld(it) }
+            val go = if (elsewhere != null) Button.builder(Component.literal("Move")) {
+                ShapeStore.moveHere(listOf(elsewhere))
+                refreshRows()
+            }.bounds(x, y, buttonWidth, ROW).tooltip(Tooltip.create(Component.literal(
+                "Move to this world\nThis shape is in another world of this server, and shows only there. " +
+                    if (ShapeStore.canMoveHere(elsewhere)) "This keeps it with the one you are in instead, at the same place. It can be moved back the same way."
+                    else "It can be moved here once Xaero's map knows which world of the ${Dimensions.name(shape.dimension)} this is: go there first."
+            ))).build() else Button.builder(Component.literal("Go to")) { goTo(shape) }.bounds(x, y, buttonWidth, ROW)
                 .tooltip(Tooltip.create(Component.literal(
-                    if (!ShapeStore.inThisWorld(shape)) "This shape is in another world of this server: go there to see it on the map."
-                    else if (shape.dimension == mapDimension) "Show this shape on the world map."
+                    if (shape.dimension == mapDimension) "Show this shape on the world map."
                     else "This shape is in the ${Dimensions.name(shape.dimension)}: go there to see it on the map."
                 )))
                 .build()
-            go.active = mapDimension != null && shape.dimension == mapDimension && ShapeStore.inThisWorld(shape)
+            go.active = if (elsewhere != null) ShapeStore.canMoveHere(elsewhere) else mapDimension != null && shape.dimension == mapDimension
             row(go)
             x += buttonWidth + GAP
             // MiniHUD's shapes are edited and deleted in MiniHUD; deleting one there removes it here.

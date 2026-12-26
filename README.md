@@ -52,7 +52,9 @@ beacon.
 - **Shapes sit under your waypoints**, and a smaller shape always draws on top of a larger one.
 - Shapes are saved per server and per dimension, and with the world they were made in: when one
   address leads to several worlds (a lobby and a survival world, say), each shows its own, by the
-  world Xaero's map is on. Shapes from before this was kept show in the first world you join.
+  world Xaero's map is on. Shapes from before this was kept show in the first world you join. If that was the wrong one, you are offered once, in chat, to
+  move them all to the world you are in; **Move** in the shapes list, under **All dimensions**, moves
+  one at a time. Nothing moves by itself, and moving back works the same way.
 
 ## With MiniHUD
 

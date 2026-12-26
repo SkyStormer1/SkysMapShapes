@@ -98,6 +98,9 @@ object ShapeStore {
     var locked = false
         private set
 
+    /** Whether moving all the shapes to another world of this server has been offered: once is enough ([offerMove]). */
+    private var moveOffered = false
+
     /** Whether the player has been told again, at the first change they made, that nothing is saved. */
     private var toldLocked = false
 
@@ -179,6 +182,7 @@ object ShapeStore {
         hiddenByHideAll = contents.hiddenByHideAll
         lightRoles = contents.lightRoles
         spawnProofIds = contents.spawnProofIds
+        moveOffered = contents.moveOffered
         all = contents.shapes
     }
 
@@ -472,6 +476,57 @@ object ShapeStore {
     /** Whether [shape] is in the world of the server you are in: always, for one of MiniHUD's, which does not tell them apart. */
     fun inThisWorld(shape: MapShape): Boolean = shape !is Shape || shape.world == Worlds.of(shape.dimension)
 
+    /** Whether [shape] is in another world of the server and can be moved to the one you are in: that one has to be known. */
+    fun canMoveHere(shape: MapShape): Boolean = shape is Shape && !inThisWorld(shape) && Worlds.known(shape.dimension)
+
+    /** Moves those of [shapes] that can be to the world you are in, at the places they have. Answers how many. */
+    fun moveHere(shapes: List<Shape>): Int {
+        val ids = shapes.filter(::canMoveHere).mapTo(HashSet()) { it.id }
+        val count = all.count { it.id in ids }
+        if (count == 0) return 0
+        all = all.map { if (it.id in ids) it.copy(world = Worlds.of(it.dimension)) else it }
+        save()
+        return count
+    }
+
+    /**
+     * The shapes [moveAllHere] would move: every one that can be, when they are all of one other world
+     * and this one has none of its own. With shapes in both, moving them all would mix the two for
+     * good, so then there are none, and each is moved from the Shapes list.
+     */
+    private fun allElsewhere(): List<Shape> {
+        val shapes = all.filter { Worlds.known(it.dimension) }
+        val apart = shapes.none(::inThisWorld) && shapes.groupBy { it.dimension }.values.all { of -> of.distinctBy { it.world }.size == 1 }
+        return if (apart) shapes else emptyList()
+    }
+
+    /** Moves every shape to the world you are in, and says so: the click on [offerMove]'s line, which takes them back as well. */
+    fun moveAllHere(): Int {
+        val count = moveHere(allElsewhere())
+        Say.tell(if (count > 0) "Moved $count shape${if (count == 1) "" else "s"} to this world. The same click in the world they came from takes them back."
+            else "There is nothing to move to this world all at once. Single shapes can be moved from the Shapes list, under All dimensions.")
+        return count
+    }
+
+    /**
+     * Called every client tick: the first time you are in a second world of this server while every
+     * shape is in the main one, offers to move them here. The main world is only the first you were
+     * in since worlds were told apart, which may have been a lobby. Never moves anything by itself.
+     * Answers whether it offered.
+     */
+    fun offerMove(): Boolean {
+        if (moveOffered || locked || all.isEmpty() || Worlds.ids.isEmpty()) return false
+        if (all.any { it.world != null } || allElsewhere().isEmpty()) return false
+        moveOffered = true
+        save()
+        Say.offer("Your shapes on this server are kept with the world you were in first.", "[Move them all to this world]",
+            "/${ShapeShare.COMMAND} $MOVE", "Nothing moves unless you click. The same click there takes them back.")
+        return true
+    }
+
+    /** The subcommand of `/skysmapshapes` that runs [moveAllHere]. */
+    const val MOVE = "move-here"
+
     fun byId(id: String): Shape? = all.firstOrNull { it.id == id }
 
     /** Adds [shape], or replaces the one with its id. */
@@ -536,6 +591,8 @@ object ShapeStore {
         val spawnProofIds: Set<String> = emptySet(),
         /** Which of the server's worlds is the main one, by dimension ([Worlds.mains]). */
         val mains: Map<String, String> = emptyMap(),
+        /** Whether moving them all to another world has been offered ([offerMove]). */
+        val moveOffered: Boolean = false,
         /** False when something in the file could be neither read nor kept as it was. */
         val whole: Boolean = true,
     )
@@ -586,6 +643,7 @@ object ShapeStore {
             },
             spawnProofIds = note("spawnProof", emptySet(), ::ids),
             mains = note("main_worlds", emptyMap()) { it.asJsonObject.entrySet().associate { (dimension, id) -> dimension to id.asString } },
+            moveOffered = note("moveOffered", false) { it.asBoolean },
             whole = whole,
         )
     }
@@ -625,7 +683,7 @@ object ShapeStore {
             return
         }
         try {
-            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty())))
+            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty(), moveOffered)))
             if (unsaved) Say.tell("Your shapes are saved again.")
             unsaved = false
         } catch (e: Exception) {
@@ -643,6 +701,7 @@ object ShapeStore {
         val json = JsonObject()
         json.addProperty("version", 1)
         if (contents.mains.isNotEmpty()) json.add("main_worlds", JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
+        if (contents.moveOffered) json.addProperty("moveOffered", true)
         json.add("shapes", JsonArray().also { a ->
             contents.shapes.forEach { a.add(toJson(it)) }
             contents.unread.forEach(a::add)

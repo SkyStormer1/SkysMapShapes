@@ -50,6 +50,9 @@ object Worlds {
     /** The map mod's id for each dimension, main or not. */
     private var read: Map<String, String> = emptyMap()
 
+    /** Whether the map mod says so of the world you are in right now, and it is not only the last one known. */
+    private var sure = false
+
     private var level: ClientLevel? = null
     private var waited = 0
     private val guard = Guard("shapes go by the server's address alone")
@@ -62,12 +65,16 @@ object Worlds {
     /** [dimension]'s world, null for the main one. */
     fun of(dimension: String): String? = ids[dimension]
 
+    /** Whether it is certain which of the server's worlds [dimension]'s map is of: only then is a shape moved to it. */
+    fun known(dimension: String): Boolean = sure && !read[dimension].isNullOrEmpty() && mains.orEmpty().containsKey(dimension)
+
     /** Each tick, before the shapes are looked at. */
     fun tick(minecraft: Minecraft) {
         val now = minecraft.level ?: return
         if (now !== level) {
             level = now
             settled = false
+            sure = false
             waited = 0
         }
         // A world on this computer has a file of its own.
@@ -82,6 +89,7 @@ object Worlds {
     fun take(reading: WorldReading?, here: String) {
         // What is saved comes first: it says which world is the main one.
         val known = mains ?: return
+        sure = reading?.settled == true
         if (reading != null && (reading.settled || settled)) {
             read = read + reading.ids
             val id = read[here]
@@ -111,11 +119,12 @@ object Worlds {
         read = emptyMap()
         mains = null
         settled = false
+        sure = false
         level = null
         waited = 0
     }
 
-    /** Of the worlds [read], those that are not their dimension's main one. A dimension with none known to be is in it. */
+    /** Of the worlds [read], those that are not their dimension's main one. A dimension with none known to be, or that the map mod has no world for yet, is in it. */
     fun others(read: Map<String, String>, mains: Map<String, String>): Map<String, String> =
-        read.filter { (dimension, id) -> mains[dimension].let { it != null && it != id } }
+        read.filter { (dimension, id) -> id.isNotEmpty() && mains[dimension].let { it != null && it != id } }
 }
