@@ -156,6 +156,36 @@ class MiniHudFilesTest {
         assertFalse(ShapeStore.hasMoved)
     }
 
+    /** Two just alike but for their names, both renamed between two looks: the one moved is followed once, not on to the other. */
+    @Test
+    fun aMovedShapeIsFollowedOnlyOnce(@TempDir folder: Path) {
+        ShapeStore.openAt(folder.resolve("server.json"), "server")
+        ShapeStore.put(own)
+        val a = Any()
+        val b = Any()
+        ShapeStore.movedIntoMiniHud(own, named("A").mark, holds = true)
+        MiniHudShapes.followEdits(listOf(named("A", a), named("B", b)))
+        MiniHudShapes.followEdits(listOf(named("B", a), named("C", b)))
+        // C is deleted there.
+        MiniHudShapes.followEdits(listOf(named("B", a)))
+        assertTrue(ShapeStore.hasMoved, "the one moved is there still, and not in a file yet")
+        MiniHudShapes.followEdits(emptyList())
+        assertFalse(ShapeStore.hasMoved)
+    }
+
+    @Test
+    fun shapesThatAreNoListLeaveTheirFileInDoubt(@TempDir folder: Path) {
+        fun whole(name: String, text: String): Boolean {
+            val file = folder.resolve("$name.json")
+            Files.writeString(file, text)
+            return MiniHudShapes.readFile(file, Dimensions.NETHER).whole
+        }
+        assertFalse(whole("number", """{"shapes":{"shapes":7}}"""))
+        assertFalse(whole("text", """{"shapes":"gone"}"""))
+        assertTrue(whole("empty", "{}"))
+        assertTrue(whole("none", """{"shapes":{}}"""))
+    }
+
     @Test
     fun aFileReadLaterStillSettlesWhatWasMovedBefore(@TempDir folder: Path) {
         moveAndCrash(folder, named("Mine"))

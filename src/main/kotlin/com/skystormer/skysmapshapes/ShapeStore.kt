@@ -264,11 +264,17 @@ object ShapeStore {
         return any
     }
 
-    /** A shape moved into MiniHUD that was [from] there has been changed there, and is [to] now. */
-    fun followMoved(from: MiniHudMark, to: MiniHudMark) {
-        val index = moved.indexOfFirst { it.mark.fits(from) }
-        if (index < 0) return
-        moved = moved.toMutableList().also { it[index] = Moved(it[index].shape, to, it[index].before) }
+    /** Shapes in MiniHUD have been [changed] there, each from what it was to what it is now: those moved there are followed, each once. */
+    fun followMoved(changed: List<Pair<MiniHudMark, MiniHudMark>>) {
+        val now = moved.toMutableList()
+        val done = HashSet<Int>()
+        for ((from, to) in changed) {
+            val index = moved.indices.firstOrNull { it !in done && moved[it].mark.fits(from) } ?: continue
+            done += index
+            now[index] = Moved(moved[index].shape, to, moved[index].before)
+        }
+        if (done.isEmpty()) return
+        moved = now
         save()
     }
 
@@ -708,7 +714,7 @@ object ShapeStore {
      * Runs [block], in which any number of shapes can be changed, saving the file once and
      * reading MiniHUD once at the end rather than after every shape.
      */
-    private fun <T> batch(block: () -> T): T {
+    internal fun <T> batch(block: () -> T): T {
         batching++
         try {
             return MiniHudShapes.batch(block)

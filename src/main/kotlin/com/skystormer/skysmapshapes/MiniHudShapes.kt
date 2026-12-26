@@ -263,11 +263,12 @@ object MiniHudShapes {
     internal fun followEdits(live: List<MiniHudShape>) {
         val ids = idsIn(live)
         val gone = HashSet(liveMarks.values)
-        for (shape in live) {
-            val old = liveMarks[shape.handle ?: continue] ?: continue
-            if (old != shape.mark) ShapeStore.followMoved(old, shape.mark)
+        val changed = live.mapNotNull { shape -> liveMarks[shape.handle ?: return@mapNotNull null]?.takeIf { it != shape.mark }?.to(shape.mark) }
+        // Saved once: a shape put back after a crash finds its notes by the id it has here.
+        if (changed.isNotEmpty()) ShapeStore.batch {
+            ShapeStore.followMoved(changed)
             // Another just like the old one may still be there, with the same id: it keeps the notes too.
-            if (old.id != shape.id) ShapeStore.carryNotes(old.id, shape.id, keep = old.id in ids)
+            for ((old, new) in changed) if (old.id != new.id) ShapeStore.carryNotes(old.id, new.id, keep = old.id in ids)
         }
         if (ShapeStore.hasMoved) ShapeStore.dropMoved(gone - marksIn(live))
         liveMarks.clear()
@@ -419,8 +420,14 @@ object MiniHudShapes {
     /** The shapes in one of MiniHUD's files, each read on its own: one that cannot be leaves the rest. */
     private fun shapesIn(json: JsonObject, dimension: String, file: Path): FileShapes {
         var whole = true
-        val list = json.get("shapes")?.takeIf { it.isJsonObject }?.asJsonObject?.get("shapes")?.takeIf { it.isJsonArray }?.asJsonArray
-        val shapes = list?.mapNotNull { element ->
+        // Not there at all is a file with no shapes; there as something else is a damaged one.
+        val holder = json.get("shapes")
+        val inside = holder?.takeIf { it.isJsonObject }?.asJsonObject?.get("shapes")
+        if (holder != null && !holder.isJsonObject || inside != null && !inside.isJsonArray) {
+            whole = false
+            if (reportedBad.add("$file")) Log.warn("Could not read the shapes in MiniHUD's {}: they are not a list", file.fileName)
+        }
+        val shapes = inside?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
             try {
                 val shape = element.asJsonObject
                 // One of a kind that has no outline here is left out and nothing is amiss; one of a kind that has is damaged.
@@ -612,6 +619,8 @@ object MiniHudShapes {
                     }
                     if (!written) return false
                     if (!found) return false.also { Log.warn("{} was not in MiniHUD's file any more", shape.name) }
+                    // It did reach its file, and is not to be put back for not being there now.
+                    ShapeStore.dropMoved(setOf(shape.mark))
                 }
                 else -> return false
             }

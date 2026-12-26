@@ -1,5 +1,6 @@
 package com.skystormer.skysmapshapes
 
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.name
@@ -44,7 +45,16 @@ object WorldFiles {
             if (before == key || !Files.exists(old)) continue
             if (before !in others) return move(folder, before, key, others)
             if (before == unmarked) {
-                SafeFiles.write(target, Files.readAllBytes(old))
+                // Never over one there by now: a slower try at this than the one that made it.
+                val copy = folder.resolve("$key.json.copy-${System.nanoTime()}")
+                try {
+                    SafeFiles.write(copy, Files.readAllBytes(old))
+                    Files.move(copy, target)
+                } catch (e: FileAlreadyExistsException) {
+                    return
+                } finally {
+                    Files.deleteIfExists(copy)
+                }
                 Log.info("{} was shared with another world; this one goes on with a copy, {}.json", old, key)
                 return
             }
