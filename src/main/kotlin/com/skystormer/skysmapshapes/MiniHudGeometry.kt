@@ -541,10 +541,10 @@ internal object MiniHudGeometry {
     /**
      * Everything that makes a MiniHUD shape the size and shape it is, which a flat outline cannot
      * hold: its height and which way it stands, a box's top and bottom (a centred one's width and
-     * depth), a cone's base and top, a spawn sphere's margin, how its centre snaps, and the limits
+     * depth), a cone's base and top, a spawn sphere's margin and what is trimmed off a clipped one, how its centre snaps, and the limits
      * raised for a big one.
      */
-    private val SHARED_KEYS = SIZE_KEYS - listOf("start", "end") + listOf("width", "depth", "margin", "snap", "max_radius", "max_height")
+    private val SHARED_KEYS = SIZE_KEYS - listOf("start", "end") + listOf("width", "depth", "margin", "top_trim", "bottom_trim", "snap", "max_radius", "max_height")
 
     /** [json]'s sizes ([SHARED_KEYS]), to share with a shape so the other end makes the same one. */
     fun sizes(json: JsonObject): JsonObject = JsonObject().also { out ->
@@ -565,7 +565,7 @@ internal object MiniHudGeometry {
     fun shareableType(type: String?): String? = type?.takeIf { it in SHAREABLE_TYPES }
 
     private val POSITION_KEYS = setOf("center", "corner1", "corner2", "origin_x", "origin_y", "origin_z")
-    private val SIZE_LIMITED_KEYS = setOf("radius", "radius_y", "radius_z", "bottom_radius", "top_radius", "height", "width", "depth", "margin", "max_radius", "max_height")
+    private val SIZE_LIMITED_KEYS = setOf("radius", "radius_y", "radius_z", "bottom_radius", "top_radius", "height", "width", "depth", "margin", "top_trim", "bottom_trim", "max_radius", "max_height")
     private val SNAPS = setOf("none", "center", "corner")
 
     /**
@@ -634,6 +634,22 @@ internal object MiniHudGeometry {
         json.remove("type")
         json.addProperty("type", typeId)
         return json
+    }
+
+    /**
+     * Whether [sizes], shared with [shape] as MiniHUD's [typeId], make a shape that looks the same on
+     * the map: there and as big, within the block an outline is rounded to. They are never shown, so a
+     * line could show a small square here and make a big one in MiniHUD somewhere else.
+     */
+    fun sameOutline(shape: Shape, typeId: String, sizes: JsonObject): Boolean {
+        val real = try {
+            of(typeId, forMiniHud(shape, 0, typeId, null, sizes) ?: return false)?.bounds ?: return false
+        } catch (e: RuntimeException) {
+            return false
+        }
+        val shown = shape.bounds
+        fun near(a: Double, b: Double) = Math.abs(a - b) <= 1.0
+        return near(real.minX, shown.minX) && near(real.maxX, shown.maxX) && near(real.minZ, shown.minZ) && near(real.maxZ, shown.maxZ)
     }
 
     /** What makes a shape where and how big it is, as text, for an id that survives re-reading. */

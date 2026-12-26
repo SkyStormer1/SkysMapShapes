@@ -61,12 +61,23 @@ object ShapeShare {
 
     /**
      * The chat line for [shape]: every word of it readable. Empty for one that cannot be shared.
-     * Without MiniHUD's sizes when they would make it too long for chat.
+     * Without MiniHUD's sizes when they would make it longer than there is [room] for ([fitsWhole]).
      */
-    fun message(shape: MapShape): String {
+    fun message(shape: MapShape, room: Int = MAX_CHAT): String {
         val shared = sharedOf(shape) ?: return ""
-        return line(shared).takeIf { it.length <= MAX_CHAT } ?: line(Shared(shared.shape, shared.miniHudType, shared.y))
+        return line(shared).takeIf { it.length <= room } ?: line(Shared(shared.shape, shared.miniHudType, shared.y))
     }
+
+    /** Whether [shape]'s line has all there is to say of it in [room] letters: without MiniHUD's sizes it is made with standard ones. */
+    internal fun fitsWhole(shape: MapShape, room: Int): Boolean =
+        sharedOf(shape)?.let { it.miniHudSizes == null || line(it).length <= room } ?: true
+
+    /** The letters left for the line in a private message to [player]: the command and their name go before it. */
+    internal fun roomFor(player: String): Int = MAX_COMMAND - "${Config.privateShareCommand} $player ".length
+
+    /** [shared]'s own MiniHUD sizes, when they make the shape shown ([MiniHudGeometry.sameOutline]); null otherwise. */
+    fun honestSizes(shared: Shared): JsonObject? =
+        shared.miniHudSizes?.takeIf { shared.miniHudType != null && MiniHudGeometry.sameOutline(shared.shape, shared.miniHudType, it) }
 
     private fun line(shared: Shared): String {
         val shape = shared.shape
@@ -352,8 +363,14 @@ object ShapeShare {
      */
     fun shareWith(shape: MapShape, players: List<String>): Boolean {
         if (Minecraft.getInstance().connection == null) return false
-        val line = message(shape).takeIf { it.isNotEmpty() } ?: return false
-        return queue(line, players) > 0
+        // Measured for each: a long name leaves less room.
+        val lines = players.associateWith { message(shape, roomFor(it)) }
+        if (lines.values.any { it.isEmpty() }) return false
+        if (lines.any { (player, line) -> line.length > roomFor(player) }) {
+            MapMenus.say("That shape's name is too long to send privately; shorten it a little.")
+            return false
+        }
+        return lines.entries.sumOf { (player, line) -> queue(line, listOf(player)) } > 0
     }
 
     /**
@@ -389,8 +406,8 @@ object ShapeShare {
         val (player, line) = waiting.removeFirst()
         val command = "${Config.privateShareCommand} $player $line"
         if (command.length > MAX_COMMAND) {
-            MapMenus.say("That shape's name is too long to send privately; shorten it a little.")
-            waiting.clear()
+            // Only if the command was changed since: just this one is not sent.
+            Log.warn("Did not send a shape to {}: the message is too long", player)
             return
         }
         connection.sendCommand(command)
@@ -402,15 +419,16 @@ object ShapeShare {
 
     /** Says where a shared shape went, on the action bar. */
     fun saidWhereItWent(shape: MapShape, players: List<String>) {
+        val whole = if (players.isEmpty()) fitsWhole(shape, MAX_CHAT) else players.all { fitsWhole(shape, roomFor(it)) }
         MapMenus.say(when {
             players.isEmpty() -> "Shared ${shape.name} with everyone"
             players.size == 1 -> "Sent ${shape.name} to ${players[0]}"
             else -> "Sending ${shape.name} to ${players.size} players"
-        })
+        } + if (whole) "" else ", without its own MiniHUD sizes: with that name they are too long for chat")
     }
 
     /** What a server will take in one line of chat, and in one command. */
-    private const val MAX_CHAT = 256
+    internal const val MAX_CHAT = 256
 
     /** Beyond this a line cannot be one of ours, whatever it holds. */
     private const val MAX_LINE = 512
