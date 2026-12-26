@@ -42,10 +42,10 @@ object JsonFiles {
         }
     }
 
-    /** [read] of [path], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. */
-    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, read: () -> Reading = { read(path) }, wanted: () -> Boolean = { true }): Reading {
+    /** [read] of [path], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. [heldBefore]: what a read before this came to, of a file that was there. */
+    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, read: () -> Reading = { read(path) }, heldBefore: Reading.Held? = null, wanted: () -> Boolean = { true }): Reading {
         // Seen there once, it is not a world without one when it is gone for a moment: it is being replaced, say.
-        var held: Reading.Held? = null
+        var held = heldBefore
         fun gone(reading: Reading) = reading is Reading.Missing && held != null
         for (i in 1 until tries) {
             val there = Files.exists(path)

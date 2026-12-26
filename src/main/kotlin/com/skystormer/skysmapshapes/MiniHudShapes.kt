@@ -263,8 +263,8 @@ object MiniHudShapes {
     internal fun followEdits(live: List<MiniHudShape>) {
         val gone = HashSet(liveMarks.values)
         val changed = live.mapNotNull { shape -> liveMarks[shape.handle ?: return@mapNotNull null]?.takeIf { it != shape.mark }?.to(shape.mark) }
-        val now = changed.mapTo(HashSet()) { it.second }
-        val unchanged = idsIn(live.filter { it.mark !in now || liveMarks[it.handle] == it.mark })
+        // By their ids, which the notes go by: one only renamed keeps its own.
+        val unchanged = idsIn(live.filter { shape -> liveMarks[shape.handle].let { it == null || it.id == shape.id } })
         // Saved once: a shape put back after a crash finds its notes by the id it has here.
         if (changed.isNotEmpty()) ShapeStore.batch {
             ShapeStore.followMoved(changed)
@@ -597,7 +597,8 @@ object MiniHudShapes {
 
     /** Where [shape] is in a list of MiniHUD's saved shapes; -1 when it is not there. */
     private fun indexIn(shapes: JsonArray, shape: MiniHudShape): Int {
-        val marks = shapes.map { element -> if (element.isJsonObject) parse(element.asJsonObject, shape.dimension)?.mark else null }
+        // One that cannot be read is not it, and must not keep it from being found.
+        val marks = shapes.map { element -> try { parse(element.asJsonObject, shape.dimension)?.mark } catch (e: Exception) { null } }
         // Of several in one place, the one with its name and colour.
         return marks.indexOf(shape.mark).takeIf { it >= 0 } ?: marks.indexOfFirst { it?.id == shape.id }
     }

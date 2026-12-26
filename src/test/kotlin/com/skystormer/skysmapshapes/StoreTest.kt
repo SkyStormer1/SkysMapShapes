@@ -60,12 +60,16 @@ class StoreTest {
     fun aFileHeldForAMomentIsReadOnceItIsLetGo(@TempDir folder: Path) {
         val file = folder.resolve("server.json")
         Files.createDirectory(file)
-        val letGo = Thread { Thread.sleep(150); Files.delete(file); Thread.sleep(100); Files.writeString(folder.resolve("new"), "{}"); Files.move(folder.resolve("new"), file) }
+        val seen = java.util.concurrent.CountDownLatch(1)
+        val letGo = Thread { seen.await(); Files.delete(file); Thread.sleep(100); Files.writeString(folder.resolve("new"), "{}"); Files.move(folder.resolve("new"), file) }
         letGo.start()
-        assertTrue(JsonFiles.readPatiently(file, tries = 200, wait = 20) is JsonFiles.Reading.Read, "gone for a moment is not a world without shapes")
+        val read = { JsonFiles.read(file).also { if (it is JsonFiles.Reading.Held) seen.countDown() } }
+        assertTrue(JsonFiles.readPatiently(file, tries = 200, wait = 20, read = read) is JsonFiles.Reading.Read, "gone for a moment is not a world without shapes")
         letGo.join()
         Files.delete(file)
         assertTrue(JsonFiles.readPatiently(file) is JsonFiles.Reading.Missing)
+        val before = JsonFiles.Reading.Held(java.io.IOException("held"))
+        assertTrue(JsonFiles.readPatiently(file, tries = 3, wait = 1, heldBefore = before) === before, "it was there a moment ago")
         Files.createDirectory(file)
         assertTrue(JsonFiles.readPatiently(file, tries = 3, wait = 1) is JsonFiles.Reading.Held, "but not for ever")
         assertTrue(JsonFiles.readPatiently(file, tries = 1000, wait = 1000) { false } is JsonFiles.Reading.Held, "nor once you have left")

@@ -135,13 +135,14 @@ object ShapeStore {
         val takeOver = takingOver(minecraft, folder)
         fun read() = WorldFiles.read(path, takeOver)
         val run = ++opened
+        val there = Files.exists(path)
         val reading = read()
         if (reading !is JsonFiles.Reading.Held) return openWith(path, name, reading)
         // Held by another program for a moment: read once it is let go, without the game waiting for it.
         // Until then there is no world open here, so nothing can be added that the file would then replace.
         Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
         Thread({
-            val later = JsonFiles.readPatiently(path, read = ::read) { run == opened }
+            val later = JsonFiles.readPatiently(path, read = ::read, heldBefore = reading.takeIf { there }) { run == opened }
             minecraft.execute { if (run == opened) openWith(path, name, later) }
         }, "Sky's Map Shapes open").apply { isDaemon = true }.start()
     }

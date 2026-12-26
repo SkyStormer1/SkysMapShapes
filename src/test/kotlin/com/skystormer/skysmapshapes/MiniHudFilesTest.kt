@@ -172,6 +172,18 @@ class MiniHudFilesTest {
         assertFalse(ShapeStore.spawnProof(sphere(8.0).id))
     }
 
+    @Test
+    fun oneOnlyRenamedKeepsTheNotesItShared() {
+        val a = Any()
+        val b = Any()
+        val id = named("A").id
+        ShapeStore.setSpawnProof(id, true)
+        MiniHudShapes.followEdits(listOf(named("A", a), named("B", b)))
+        MiniHudShapes.followEdits(listOf(sphere(9.0, a), named("C", b)))
+        assertTrue(ShapeStore.spawnProof(id))
+        assertTrue(ShapeStore.spawnProof(sphere(9.0).id))
+    }
+
     /** Two just alike but for their names, both renamed between two looks: the one moved is followed once, not on to the other. */
     @Test
     fun aMovedShapeIsFollowedOnlyOnce(@TempDir folder: Path) {
