@@ -4,9 +4,7 @@
   "compatibilityLevel": "JAVA_${java_version}",
   "client": [
     "BeaconRendererMixin",
-    "ClientLevelMixin",
-    "GuiMapMixin",
-    "WaypointReaderMixin"
+    "ClientLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

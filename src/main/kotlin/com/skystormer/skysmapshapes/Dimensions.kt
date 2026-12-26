@@ -45,6 +45,10 @@ object Dimensions {
         Minecraft.getInstance().player?.level()?.dimension()?.identifier()?.toString()
 
     /** The dimension Xaero's world map is showing, which is not always the one you are in. */
-    fun ofMap(): String? =
+    fun ofMap(): String? = guard.run("ask Xaero's World Map which dimension it shows", null) {
         WorldMapSession.getCurrentSession()?.mapProcessor?.mapWorld?.currentDimension?.dimId?.identifier()?.toString()
+    }
+
+    /** Asked every tick, map open or not, so a changed Xaero must not take the game down here. */
+    private val guard = Guard("no shapes are shown on the world map")
 }

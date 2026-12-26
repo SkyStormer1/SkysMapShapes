@@ -3,6 +3,7 @@ package com.skystormer.skysmapshapes.gui
 import com.mojang.blaze3d.platform.InputConstants
 import com.skystormer.skysmapshapes.Config
 import com.skystormer.skysmapshapes.Dimensions
+import com.skystormer.skysmapshapes.Guard
 import com.skystormer.skysmapshapes.Log
 import com.skystormer.skysmapshapes.MapCamera
 import com.skystormer.skysmapshapes.MapMenus
@@ -18,6 +19,7 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.input.MouseButtonEvent
 import xaero.map.gui.IRightClickableElement
 import xaero.map.gui.dropdown.rightclick.RightClickOption
 
@@ -58,8 +60,13 @@ object ShapesPanel {
 
     private var popup: Popup? = null
 
+    /** Whether a shape's menu is open over the map. */
+    val menuOpen: Boolean get() = popup != null
+
+    private val guard = Guard("the Shapes panel is off")
+
     fun addTo(screen: Screen) {
-        if (!Config.enabled || !Config.showPanel) return
+        if (!Config.enabled || !Config.showPanel || guard.broken) return
         val panel = Panel(screen)
         popup = null
         Screens.getWidgets(screen).add(panel)
@@ -91,7 +98,8 @@ object ShapesPanel {
         }
         // Drawn after everything else on the screen, so no panel or map element covers it.
         ScreenEvents.afterExtract(screen).register { _, graphics, mouseX, mouseY, _ ->
-            popup?.draw(graphics, mouseX, mouseY)
+            guard.run("draw a shape's menu", Unit) { popup?.draw(graphics, mouseX, mouseY) }
+            if (guard.broken) popup = null
         }
         ScreenEvents.remove(screen).register { popup = null }
     }
@@ -120,6 +128,15 @@ object ShapesPanel {
     private fun tag(shape: MapShape): String? = (shape as? MiniHudShape)?.let { if (it.enabledInMiniHud) "MiniHUD" else "MiniHUD off" }
 
     class Panel(screen: Screen) : DockPanel(screen, "skysmapshapes:panel", TITLE) {
+
+        // The panel goes, not the game, when something in it fails: all it does starts at one of these two.
+        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+            guard.run("draw the Shapes panel", Unit) { super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick) }
+            if (guard.broken) visible = false
+        }
+
+        override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
+            guard.run("answer a click on the Shapes panel", false) { super.mouseClicked(event, doubleClick) }
 
         private var offset = 0
         override var scrollOffset: Int

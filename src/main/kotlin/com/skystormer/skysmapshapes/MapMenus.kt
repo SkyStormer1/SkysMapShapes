@@ -127,10 +127,7 @@ object MapMenus {
         if (shape !is Shape) return
         options.add(option("Edit…", options.size, target) { parent -> edit(parent, shape) })
         if (shape.visible) {
-            options.add(option("Hide", options.size, target) { _ ->
-                ShapeStore.setVisible(shape, false)
-                say("Hid ${shape.name}. Show it again from the Shapes panel or list.")
-            })
+            options.add(option("Hide", options.size, target) { _ -> hide(shape) })
         } else {
             options.add(option("Show", options.size, target) { _ ->
                 ShapeStore.setVisible(shape, true)
@@ -150,6 +147,12 @@ object MapMenus {
             ) { parent -> confirmMoveToMiniHud(parent, shape) }.setActive(why == null))
         }
         options.add(option("Delete…", options.size, target) { parent -> confirmDelete(parent, shape) })
+    }
+
+    /** Takes one of this mod's shapes off the map for now. */
+    fun hide(shape: Shape) {
+        ShapeStore.setVisible(shape, false)
+        say("Hid ${shape.name}. Show it again from the Shapes panel or list.")
     }
 
     /**
@@ -194,11 +197,12 @@ object MapMenus {
     }
 
     /**
-     * A new shape at block ([x], [z]), at height [y] when it is known (a waypoint's): on the world map, in the window beside the Shapes panel with
-     * the shape drawn live; anywhere else, on the full add screen.
+     * A new shape at block ([x], [z]), at height [y] when it is known (a waypoint's): on the world
+     * map, in the window beside the Shapes panel with the shape drawn live; anywhere else, or for
+     * another dimension than the map shows, on the full add screen.
      */
     fun add(parent: Screen?, dimension: String, x: Int, z: Int, label: String, y: Int? = null) {
-        if (parent != null && ShapesClient.isWorldMap(parent)) AddShapeWindow.openNew(parent, dimension, x, z, label, y)
+        if (parent != null && ShapesClient.isWorldMap(parent) && Dimensions.ofMap() == dimension) AddShapeWindow.openNew(parent, dimension, x, z, label, y)
         else open(ShapeEditScreen.forNew(parent, dimension, x, z, label, y))
     }
 
@@ -208,7 +212,6 @@ object MapMenus {
         if (parent != null && ShapesClient.isWorldMap(parent) && Dimensions.ofMap() == current.dimension) AddShapeWindow.openExisting(parent, current)
         else open(ShapeEditScreen.forExisting(parent, current))
     }
-
 
     /** Asks who to share with first: everyone, or one player privately. */
     fun confirmShare(parent: Screen?, shape: MapShape) {

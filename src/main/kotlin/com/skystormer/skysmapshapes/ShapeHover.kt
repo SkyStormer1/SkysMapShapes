@@ -1,6 +1,8 @@
 package com.skystormer.skysmapshapes
 
 import com.skystormer.skysmapshapes.gui.MiniHudVisibilityScreen
+import com.skystormer.skysmapshapes.gui.ShapesPanel
+import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -14,7 +16,7 @@ import xaero.map.gui.dropdown.rightclick.RightClickOption
  *
  * Outlines that lie on top of each other (the same shape added twice, or two squares sharing an
  * edge) are all under the mouse at once, so they are handled as a group: the tooltip lists each,
- * and the menu has Edit and Delete for each.
+ * and the menu has Edit, Hide and Delete for each.
  */
 object ShapeHover {
 
@@ -42,12 +44,23 @@ object ShapeHover {
         else near.filter { it.second <= closest + maxOf(1.0, blocksPerUnit * 2.0) }.map { it.first }
     }
 
+    /**
+     * Whether the mouse at ([mouseX], [mouseY]) is over something of [screen]'s that lies on the map:
+     * a panel, a button, or the Shapes panel's menu.
+     */
+    @JvmStatic
+    fun covered(screen: Screen, mouseX: Int, mouseY: Int): Boolean = guard.run("tell what the mouse is over on the map", false) {
+        ShapesPanel.menuOpen || Screens.getWidgets(screen).any { it.visible && it.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) }
+    }
+
+    private val guard = Guard("hovering outlines is off")
+
     fun clear() {
         hovered = emptyList()
     }
 
     /** The tooltip next to the mouse, while no Xaero element or menu is in the way. */
-    fun drawTooltip(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+    fun drawTooltip(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Unit = guard.run("show what an outline is", Unit) {
         val shapes = hovered
         if (shapes.isEmpty()) return
         val lines = ArrayList<Component>()
@@ -80,6 +93,7 @@ object ShapeHover {
                     val name = shape.name
                     if (shape is Shape) {
                         options.add(MapMenus.option("Edit: $name", options.size, this) { parent -> MapMenus.edit(parent, shape) })
+                        options.add(MapMenus.option("Hide: $name", options.size, this) { _ -> MapMenus.hide(shape) })
                         options.add(MapMenus.option("Delete: $name", options.size, this) { parent -> MapMenus.confirmDelete(parent, shape) })
                     } else if (shape is MiniHudShape) {
                         options.add(MapMenus.option("Edit in MiniHUD: $name", options.size, this) { parent -> MiniHudShapes.openEditor(shape, parent) }

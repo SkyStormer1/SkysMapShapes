@@ -1,4 +1,4 @@
-package com.skystormer.skysmapshapes.mixin;
+package com.skystormer.skysmapshapes.mixin.xaero;
 
 import com.skystormer.skysmapshapes.MapMenus;
 import org.spongepowered.asm.mixin.Mixin;

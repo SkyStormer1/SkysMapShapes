@@ -1,4 +1,4 @@
-package com.skystormer.skysmapshapes.mixin;
+package com.skystormer.skysmapshapes.mixin.xaero;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.skystormer.skysmapshapes.MapCamera;
@@ -20,7 +20,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import xaero.map.MapProcessor;
 import xaero.map.element.HoveredMapElementHolder;
 import xaero.map.gui.dropdown.rightclick.GuiRightClickMenu;
 import xaero.map.gui.IRightClickableElement;
@@ -42,15 +41,15 @@ import java.util.ArrayList;
  * Right-click menu: "Add shape here", plus "Edit" for any shape under the click, at the end of the
  * menu Xaero shows when you right-click the map itself.
  *
- * Locals are taken by name, which Xaero's jar keeps. None of the injections is required, so an
- * unsupported Xaero version costs the shapes, not the game.
+ * Locals are taken by name, which Xaero's jar keeps. None of the injections is required, and nor is
+ * the config they are in: that covers the shadowed fields too, one of which gone would otherwise
+ * stop the map opening at all. So an unsupported Xaero version costs the shapes, not the map.
  */
 @Mixin(targets = "xaero.map.gui.GuiMap", remap = false)
 public abstract class GuiMapMixin implements MapCamera {
 
     @Shadow private double cameraX;
     @Shadow private double cameraZ;
-    @Shadow private MapProcessor mapProcessor;
     @Shadow private int rightClickX;
     @Shadow private int rightClickZ;
     @Shadow private ResourceKey<Level> rightClickDim;
@@ -97,9 +96,11 @@ public abstract class GuiMapMixin implements MapCamera {
             @Local(name = "flooredCameraX") int flooredCameraX,
             @Local(name = "flooredCameraZ") int flooredCameraZ
     ) {
-        // Hover is worked out only while no menu is open, so the outline a menu is for stays lit.
-        ShapeDrawing.drawWorldMap(mapProcessor, matrix, flooredCameraX, flooredCameraZ, cameraX, cameraZ,
-                mouseBlockPosX, mouseBlockPosZ, rightClickMenu == null);
+        // Hover is worked out only while no menu is open, so the outline a menu is for stays lit; and
+        // never through a panel or a button, whose own clicks and tooltips the mouse is for.
+        boolean onMap = rightClickMenu != null || !ShapeHover.covered((Screen) (Object) this, mouseX, mouseY);
+        ShapeDrawing.drawWorldMap(matrix, flooredCameraX, flooredCameraZ, cameraX, cameraZ,
+                mouseBlockPosX, mouseBlockPosZ, rightClickMenu == null, onMap);
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)

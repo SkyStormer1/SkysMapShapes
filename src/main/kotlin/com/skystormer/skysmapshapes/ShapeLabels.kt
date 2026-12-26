@@ -53,7 +53,7 @@ object ShapeLabels {
 
     class Provider : ElementRenderProvider<MapShape, Context>() {
         override fun begin(location: ElementRenderLocation, context: Context) {
-            context.shapes = if (location == ElementRenderLocation.WORLD_MAP) shapesOnWorldMap() else emptyList()
+            context.shapes = if (location == ElementRenderLocation.WORLD_MAP) guard.run("list the labels", emptyList()) { shapesOnWorldMap() } else emptyList()
             context.stack = stackOf(context.shapes)
             context.widths.clear()
             context.next = 0
@@ -115,7 +115,7 @@ object ShapeLabels {
 
         // Xaero renders elements in two passes, shadows first ("pre"); both go through here.
         override fun shouldRender(location: ElementRenderLocation, pre: Boolean): Boolean =
-            location == ElementRenderLocation.WORLD_MAP && Config.enabled && Config.showOnWorldMap && Config.showLabels
+            location == ElementRenderLocation.WORLD_MAP && Config.enabled && Config.showOnWorldMap && Config.showLabels && !guard.broken
 
         /**
          * Xaero divides an element's position by the dimension scale, because its own waypoints are
@@ -148,21 +148,25 @@ object ShapeLabels {
         ): Boolean {
             val pose = graphics.pose()
             pose.pushPose()
-            pose.translate(partialX, partialY, 0.0)
-            pose.scale(scale, scale, 1f)
-            pose.translate(0.0, -lift(shape, context).toDouble(), 0.0)
-            val half = halfWidth(shape, context)
-            val background = if (hovered || ShapeHover.isHovered(shape)) 0xDD000000.toInt() else 0x99000000.toInt()
-            graphics.fill(-half, -HEIGHT - GAP, half, -GAP, background)
-            if (shape.label.isBlank()) {
-                graphics.fill(-3, -HEIGHT - GAP + 2, 3, -GAP - 2, shape.colour)
-            } else {
-                graphics.drawCenteredString(Minecraft.getInstance().font, shape.label, 0, -HEIGHT - GAP + 2, shape.colour)
+            guard.run("draw a label", Unit) {
+                pose.translate(partialX, partialY, 0.0)
+                pose.scale(scale, scale, 1f)
+                pose.translate(0.0, -lift(shape, context).toDouble(), 0.0)
+                val half = halfWidth(shape, context)
+                val background = if (hovered || ShapeHover.isHovered(shape)) 0xDD000000.toInt() else 0x99000000.toInt()
+                graphics.fill(-half, -HEIGHT - GAP, half, -GAP, background)
+                if (shape.label.isBlank()) {
+                    graphics.fill(-3, -HEIGHT - GAP + 2, 3, -GAP - 2, shape.colour)
+                } else {
+                    graphics.drawCenteredString(Minecraft.getInstance().font, shape.label, 0, -HEIGHT - GAP + 2, shape.colour)
+                }
             }
             pose.popPose()
             return true
         }
     }
+
+    private val guard = Guard("labels are off")
 
     /** Registers with Xaero's world map, once it has started. */
     fun register(): Boolean {
