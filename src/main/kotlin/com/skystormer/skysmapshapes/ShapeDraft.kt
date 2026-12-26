@@ -2,6 +2,7 @@ package com.skystormer.skysmapshapes
 
 import com.google.gson.JsonObject
 import java.util.UUID
+import kotlin.math.floor
 
 /**
  * What both shape editors do with the shape they have built: the add window on the map
@@ -62,6 +63,24 @@ internal class ShapeDraft {
     }
 
     companion object {
+        /**
+         * [shape], a rectangle or an ellipse, between these edges. A rectangle starting on block
+         * edges keeps them exactly; any other shape is centred on the middle of a block, so it can
+         * come out up to half a block from what was asked for: its [Shape.bounds] say where.
+         */
+        fun between(shape: Shape, minX: Double, minZ: Double, maxX: Double, maxZ: Double): Shape {
+            val sized = shape.copy(width = maxX - minX, length = maxZ - minZ)
+            return if (shape.type == Shape.Type.RECTANGLE && minX == floor(minX) && minZ == floor(minZ))
+                sized.copy(x = minX.toInt(), z = minZ.toInt(), anchor = Shape.Anchor.CORNER)
+            else sized.copy(x = floor((minX + maxX) / 2).toInt(), z = floor((minZ + maxZ) / 2).toInt(), anchor = Shape.Anchor.CENTRE)
+        }
+
+        /**
+         * A typed place in blocks, or null if it is not a number. `NaN` reads as one, and rounding
+         * it to a block crashes.
+         */
+        fun place(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+
         /** Whether [size] in blocks can be typed: more than 0, and no more than [Shape.MAX_TYPED_SIZE]. */
         fun fits(size: Double) = size > 0 && size <= Shape.MAX_TYPED_SIZE
 

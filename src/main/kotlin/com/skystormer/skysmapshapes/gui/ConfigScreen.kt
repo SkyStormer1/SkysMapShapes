@@ -273,8 +273,9 @@ class ConfigScreen(private val parent: Screen?) : FramedScreen(Component.literal
     /** A slider from 0 to 1, showing [text] of its value. */
     internal class Slider(
         x: Int, y: Int, width: Int, initial: Double, private val text: (Double) -> String, explanation: String,
+        height: Int = ROW,
         private val onChange: (Double) -> Unit,
-    ) : AbstractSliderButton(x, y, width, ROW, Component.empty(), initial) {
+    ) : AbstractSliderButton(x, y, width, height, Component.empty(), initial) {
         init {
             updateMessage()
             setTooltip(Tooltip.create(Component.literal(explanation)))
