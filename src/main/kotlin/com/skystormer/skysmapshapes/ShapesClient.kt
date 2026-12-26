@@ -9,6 +9,7 @@ import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -89,6 +90,7 @@ object ShapesClient : ClientModInitializer {
             }
         }
         ClientPlayConnectionEvents.DISCONNECT.register { _, client -> client.execute { leave() } }
+        ClientLifecycleEvents.CLIENT_STOPPING.register { ShapeStore.stop() }
 
         // The Shapes panel on Xaero's world map, which docks with Sky's Map Exposer's bar and Sky's
         // Structure Map's legend.

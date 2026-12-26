@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.server.MinecraftServer
@@ -119,6 +120,10 @@ object ShapeStore {
     private var unsaved = false
     private val retry = Every(RETRY_EVERY)
 
+    /** What could not be saved of worlds left since, by file: [tick] goes on trying, and going back into one takes it from here ([takeLeft]). */
+    private val left = LinkedHashMap<Path, String>()
+    private val retryLeft = Every(RETRY_EVERY)
+
     /** Raised on each [open] and [close], so a file read for a world since left is let go of. */
     @Volatile
     private var opened = 0
@@ -135,6 +140,7 @@ object ShapeStore {
         val takeOver = takingOver(minecraft, folder)
         fun read() = WorldFiles.read(path, takeOver)
         val run = ++opened
+        takeLeft(path)?.let { return openLeft(path, name, it) }
         val there = Files.exists(path)
         val reading = read()
         if (reading !is JsonFiles.Reading.Held) return openWith(path, name, reading)
@@ -150,7 +156,45 @@ object ShapeStore {
     /** Opens the shapes file at [path] for the world called [name], here and now: outside the game, for a test. */
     internal fun openAt(path: Path, name: String) {
         close()
+        takeLeft(path)?.let { return openLeft(path, name, it) }
         openWith(path, name, JsonFiles.read(path))
+    }
+
+    /** What is still not saved of the world at [path], left before; null when its file has everything. */
+    private fun takeLeft(path: Path): String? {
+        saveLeft()
+        return left.remove(path)
+    }
+
+    /** Opens a world with what could not be saved of it ([text]), which is newer than its file, and goes on trying to save it. */
+    private fun openLeft(path: Path, name: String, text: String) {
+        openWith(path, name, JsonFiles.Reading.Read(JsonParser.parseString(text).asJsonObject))
+        unsaved = true
+        retry.restart()
+    }
+
+    /** Tries again to save what could not be of worlds left since. */
+    private fun saveLeft() {
+        left.entries.removeIf { (path, text) ->
+            try {
+                SafeFiles.writeString(path, text)
+                Log.info("Saved the shapes of a world left before: {}", path.fileName)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    /** The game is closing: the last chance to save, so a file another program holds for a moment is waited for a little. */
+    fun stop() {
+        close()
+        for (i in 1..STOP_TRIES) {
+            saveLeft()
+            if (left.isEmpty()) return
+            if (i < STOP_TRIES) Thread.sleep(STOP_WAIT)
+        }
+        Log.warn("Could not save the shapes of {}; what changed there since the last save is lost", left.keys.joinToString { it.fileName.toString() })
     }
 
     /** Takes in the file at [path], as [reading] found it. */
@@ -352,11 +396,17 @@ object ShapeStore {
     /** Called every client tick: tries again to save what could not be. */
     fun tick() {
         if (unsaved && retry.due()) save()
+        if (left.isNotEmpty() && retryLeft.due()) saveLeft()
     }
 
     fun close() {
         opened++
         if (unsaved) save()
+        val path = file
+        if (unsaved && path != null) {
+            left[path] = text()
+            retryLeft.restart()
+        }
         file = null
         worldName = null
         worldKey = null
@@ -642,6 +692,10 @@ object ShapeStore {
     /** Ticks between tries to save what could not be: five seconds. */
     private const val RETRY_EVERY = 100
 
+    /** Tries as the game closes ([stop]), and the milliseconds between them. */
+    private const val STOP_TRIES = 5
+    private const val STOP_WAIT = 200L
+
     /** What a shapes file holds: the shapes, and the notes kept beside them. */
     class Contents(
         val shapes: List<Shape> = emptyList(),
@@ -753,7 +807,7 @@ object ShapeStore {
             return
         }
         try {
-            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty(), moveOffered, offer)))
+            SafeFiles.writeString(path, text())
             if (unsaved) Say.tell("Your shapes are saved again.")
             unsaved = false
         } catch (e: Exception) {
@@ -765,6 +819,9 @@ object ShapeStore {
             Say.tell("Your shapes could not be saved: ${e.javaClass.simpleName}. Trying again every few seconds; the log says more.")
         }
     }
+
+    /** The file's text, as everything is now. */
+    private fun text() = write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty(), moveOffered, offer))
 
     /** A shapes file's text, with the shapes that could not be read put back unchanged. */
     fun write(contents: Contents): String {

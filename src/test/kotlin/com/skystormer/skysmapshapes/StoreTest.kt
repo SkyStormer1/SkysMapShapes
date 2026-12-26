@@ -39,6 +39,44 @@ class StoreTest {
         assertEquals("server", ShapeStore.worldKey)
     }
 
+    /** A folder where the new contents are written first: every save of [file] fails until it is gone. */
+    private fun blockSaves(file: Path): Path = Files.createDirectory(file.resolveSibling("${file.name}.tmp"))
+
+    @Test
+    fun whatCouldNotBeSavedOnLeavingIsSavedLater(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        open(file)
+        ShapeStore.put(farm)
+        val block = blockSaves(file)
+        val wider = farm.copy(radius = 200.0)
+        ShapeStore.put(wider)
+        ShapeStore.close()
+        ShapeStore.openAt(folder.resolve("other.json"), "other")
+        assertEquals(emptyList<Shape>(), ShapeStore.all, "it stays with its own world")
+        Files.delete(block)
+        repeat(100) { ShapeStore.tick() }
+        assertTrue("200.0" in Files.readString(file))
+        open(file)
+        assertEquals(listOf(wider), ShapeStore.all)
+    }
+
+    @Test
+    fun aWorldGoneBackIntoHasWhatIsNotSavedYet(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        open(file)
+        ShapeStore.put(farm)
+        val block = blockSaves(file)
+        val wider = farm.copy(radius = 200.0)
+        ShapeStore.put(wider)
+        ShapeStore.close()
+        open(file)
+        assertEquals(listOf(wider), ShapeStore.all, "not the older one in the file")
+        ShapeStore.close()
+        Files.delete(block)
+        ShapeStore.stop()
+        assertTrue("200.0" in Files.readString(file), "saved as the game closes")
+    }
+
     @Test
     fun aFileThatCannotBeOpenedIsNeverWrittenOver(@TempDir folder: Path) {
         // A folder of that name cannot be read as a file: the same as one another program holds.
