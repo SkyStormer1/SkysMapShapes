@@ -133,8 +133,8 @@ object Config {
     /** Width added by dragging the panel's right edge. */
     var panelExtra by int(0, 0, 1000)
 
-    /** The panel it is docked under, or "" for none. */
-    var panelUnder by string("")
+    /** The panel it is docked under, or "" for none: Sky's Structure Map's to begin with, if that is there, else the two start one over the other. */
+    var panelUnder by string("skysstructuremap:legend")
 
     /**
      * The add shape window on the world map, which is a map panel too: where it sits on its own,
