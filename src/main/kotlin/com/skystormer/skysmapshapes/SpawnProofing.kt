@@ -251,7 +251,7 @@ object SpawnProofing {
 
     /**
      * Called by `EasyPlaceUtilsMixin`: true for spawn proofing's own placement, which Easy Place then
-     * leaves out when it decides whether you are aiming near a schematic. Its empty blocks (around
+     * leaves out when it decides whether you are aiming near a schematic. Its box (around
      * and between the spots) would otherwise stop you placing anything there but the slabs.
      */
     @JvmStatic
@@ -271,13 +271,13 @@ object SpawnProofing {
     /**
      * Whether Litematica's overlay at [pos], where the schematic holds [schematicAir], belongs to
      * spawn proofing: one of its spots, or any block of yours inside its box where the placement
-     * holds air (a spot already covered, or the ground around the spots), which Litematica would
-     * mark as extra.
+     * holds nothing (a spot already covered, or the ground around the spots), which Litematica would
+     * mark as extra. Not inside one of your own placements: an extra block there is one it wants gone.
      */
     @JvmStatic
     fun ownsLitematicaOverlay(pos: BlockPos, schematicAir: Boolean): Boolean {
         if (coversLitematicaOverlay(pos)) return true
-        return schematicAir && LitematicaPlacement.inBox(pos.x, pos.y, pos.z)
+        return schematicAir && LitematicaPlacement.inBox(pos.x, pos.y, pos.z) && !LitematicaPlacement.coveredByAnother(pos.x, pos.y, pos.z)
     }
 
     /**
@@ -357,7 +357,9 @@ object SpawnProofing {
             wasOn = true
             LightLevels.refresh()
         }
-        val spots = if (gatheredIn == Dimensions.ofPlayer()) gathered else LongArray(0)
+        // Spots your own placements have a block at are theirs.
+        val spots = if (gatheredIn != Dimensions.ofPlayer()) LongArray(0)
+            else guard.run("look at your own Litematica placements", LongArray(0)) { LitematicaPlacement.free(gathered) }
         val state = chooseBlock()?.let(SpawnProofBlocks::stateFor)
         if (state == null || spots.isEmpty()) {
             clear()
@@ -508,8 +510,6 @@ object SpawnProofing {
     private const val LIGHT_TOGGLE = "OVERLAY_LIGHT_LEVEL"
     private const val GENERIC = "fi.dy.masa.minihud.config.Configs\$Generic"
     private const val MAIN_TOGGLE = "MAIN_RENDERING_TOGGLE"
-
-    /** MiniHUD's list of spots, and each spot's packed block position and block light. */
 
     /** Ticks between updates: twice a second, as often as MiniHUD's own are read. */
     private const val CHECK_EVERY = 10

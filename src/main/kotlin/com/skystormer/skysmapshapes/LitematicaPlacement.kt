@@ -5,14 +5,19 @@ import fi.dy.masa.litematica.data.DataManager
 import fi.dy.masa.litematica.schematic.LitematicaSchematic
 import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement
+import fi.dy.masa.litematica.schematic.placement.SchematicPlacementManager
 import fi.dy.masa.litematica.selection.AreaSelection
 import fi.dy.masa.litematica.selection.Box
+import fi.dy.masa.litematica.util.PositionUtils
 import fi.dy.masa.litematica.world.SchematicWorldHandler
 import fi.dy.masa.malilib.util.LayerMode
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Vec3i
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.Mirror
+import net.minecraft.world.level.block.Rotation
 import net.minecraft.world.level.block.state.BlockState
 
 /**
@@ -26,6 +31,10 @@ import net.minecraft.world.level.block.state.BlockState
  * the old picture showing until the new one is ready. Making a new placement clears and redraws
  * every chunk it touches, which made the blocks blink each time you moved; now that only happens
  * when you walk out of the box.
+ *
+ * Everywhere but the spots it holds structure void, which Litematica passes over, and it leaves out
+ * the spots your own placements have a block at. Litematica lays placements over each other, ours
+ * last: filled with air, it wiped out the ghost blocks of whatever you were building nearby.
  */
 internal object LitematicaPlacement {
 
@@ -60,12 +69,18 @@ internal object LitematicaPlacement {
         val wanted = LongOpenHashSet(spots)
         val state = shownState ?: return false
         val chunks = LongOpenHashSet()
+        val again = LongOpenHashSet()
         val pos = BlockPos.MutableBlockPos()
         val gone = shown.longIterator()
         while (gone.hasNext()) {
             val spot = gone.nextLong()
             if (spot in wanted) continue
-            set(container, world, box, pos.set(spot), Blocks.AIR.defaultBlockState(), chunks)
+            pos.set(spot)
+            // What your own placement has there now is for Litematica to put back, from all of them.
+            if (coveredByAnother(pos.x, pos.y, pos.z)) {
+                container.set(pos.x - box[0], pos.y - box[1], pos.z - box[2], NOTHING)
+                again.add(chunkKey(pos.x shr 4, pos.z shr 4))
+            } else set(container, world, box, pos, Blocks.AIR.defaultBlockState(), chunks, inPlacement = NOTHING)
             gone.remove()
         }
         for (spot in spots) {
@@ -76,14 +91,19 @@ internal object LitematicaPlacement {
             val chunk = each.nextLong()
             world.scheduleChunkRenders(chunkX(chunk), chunkZ(chunk))
         }
+        val anew = again.longIterator()
+        while (anew.hasNext()) {
+            val chunk = anew.nextLong()
+            DataManager.getSchematicPlacementManager().markChunkForRebuild(chunkX(chunk), chunkZ(chunk))
+        }
         return true
     }
 
     private fun set(
         container: LitematicaBlockStateContainer, world: fi.dy.masa.litematica.world.WorldSchematic,
-        box: IntArray, pos: BlockPos, state: BlockState, chunks: LongOpenHashSet,
+        box: IntArray, pos: BlockPos, state: BlockState, chunks: LongOpenHashSet, inPlacement: BlockState = state,
     ) {
-        container.set(pos.x - box[0], pos.y - box[1], pos.z - box[2], state)
+        container.set(pos.x - box[0], pos.y - box[1], pos.z - box[2], inPlacement)
         world.setBlock(pos, state, 0)
         chunks.add(chunkKey(pos.x shr 4, pos.z shr 4))
     }
@@ -109,6 +129,7 @@ internal object LitematicaPlacement {
             ?: return Log.warn("Litematica would not make an empty schematic for spawn proofing")
         val made = schematic.getSubRegionContainer(REGION)
             ?: return Log.warn("Litematica's spawn proofing schematic has no region")
+        empty(made)
         for (spot in spots) {
             made.set(BlockPos.getX(spot) - minX, BlockPos.getY(spot) - minY, BlockPos.getZ(spot) - minZ, state)
         }
@@ -126,6 +147,62 @@ internal object LitematicaPlacement {
         shown.clear()
         shown.addAll(spots.asList())
         box = intArrayOf(minX, minY, minZ, maxX, maxY, maxZ)
+    }
+
+    /**
+     * Makes a new [container] structure void throughout. All of it is the palette's first entry, so
+     * that is changed from air: setting a big box block by block would take a good part of a second.
+     */
+    internal fun empty(container: LitematicaBlockStateContainer) {
+        container.palette.setMapping(listOf(NOTHING))
+    }
+
+    /** What the placement holds where it wants nothing: Litematica leaves whatever else is there. */
+    private val NOTHING: BlockState get() = Blocks.STRUCTURE_VOID.defaultBlockState()
+
+    /** [spots] without those one of your own placements has a block at: that is what goes there. */
+    fun free(spots: LongArray): LongArray {
+        val manager = DataManager.getSchematicPlacementManager()
+        if (manager.allSchematicsPlacements.none { it !== placement && it.isEnabled }) return spots
+        return spots.filterNot { blockOfAnother(BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }.toLongArray()
+    }
+
+    /** The parts of your own placements that take in block [x], [y], [z]. Also asked by Litematica's chunk builder threads. */
+    private fun othersAt(x: Int, y: Int, z: Int): List<SchematicPlacementManager.PlacementPart> =
+        DataManager.getSchematicPlacementManager().getPlacementPartsInChunk(x shr 4, z shr 4).filter { part ->
+            val b = part.box
+            part.placement !== placement && x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && z >= b.minZ && z <= b.maxZ
+        }
+
+    /** Whether one of your own placements takes in block [x], [y], [z], whatever it has there. */
+    fun coveredByAnother(x: Int, y: Int, z: Int): Boolean = othersAt(x, y, z).isNotEmpty()
+
+    private fun blockOfAnother(x: Int, y: Int, z: Int): Boolean = othersAt(x, y, z).any { part ->
+        val placement = part.placement
+        val region = placement.getRelativeSubRegionPlacement(part.subRegionName) ?: return@any false
+        val size = placement.schematic.getAreaSizeAsVec3i(part.subRegionName) ?: return@any false
+        val container = placement.schematic.getSubRegionContainer(part.subRegionName) ?: return@any false
+        val at = within(BlockPos(x, y, z), placement.origin, placement.mirror, placement.rotation, region.pos, region.mirror, region.rotation, size)
+        val held = container.size
+        if (at.x !in 0 until held.x || at.y !in 0 until held.y || at.z !in 0 until held.z) return@any false
+        val state = container.get(at.x, at.y, at.z)
+        !state.isAir && !state.`is`(Blocks.STRUCTURE_VOID)
+    }
+
+    /**
+     * Where in a region's own blocks the world's block [pos] is: Litematica's way of placing it
+     * (`SchematicPlacingUtils.placeBlocksWithinChunk`) taken backwards, the region turned about its
+     * own corner, then the whole about the placement's [origin]. A region can have a negative [size].
+     */
+    internal fun within(
+        pos: BlockPos, origin: BlockPos, mirror: Mirror, rotation: Rotation,
+        regionPos: BlockPos, regionMirror: Mirror, regionRotation: Rotation, size: Vec3i,
+    ): BlockPos {
+        val end = PositionUtils.getRelativeEndPositionFromAreaSize(size)
+        val corner = PositionUtils.getMinCorner(BlockPos.ZERO, end)
+        val moved = pos.subtract(origin).subtract(PositionUtils.getTransformedBlockPos(regionPos, mirror, rotation))
+        val unturned = PositionUtils.getReverseTransformedBlockPos(moved, regionMirror, regionRotation)
+        return PositionUtils.getReverseTransformedBlockPos(unturned, mirror, rotation).subtract(corner)
     }
 
     /** Draws every chunk of the placement again, after a setting changed how Litematica draws it. */
@@ -173,7 +250,11 @@ internal object LitematicaPlacement {
         shownState = null
         shown.clear()
         box = null
-        DataManager.getSchematicPlacementManager().removeSchematicPlacement(old, false)
+        val manager = DataManager.getSchematicPlacementManager()
+        // Removing one while none is selected selects the first there is; none stays none.
+        val selected = manager.selectedSchematicPlacement.takeIf { it !== old }
+        manager.removeSchematicPlacement(old, false)
+        manager.setSelectedSchematicPlacement(selected)
     }
 
     /** Whether x, y, z is inside the placement's box. */
