@@ -156,6 +156,22 @@ class MiniHudFilesTest {
         assertFalse(ShapeStore.hasMoved)
     }
 
+    /** One made as big as the other was, and that one bigger still: each keeps its own notes. */
+    @Test
+    fun notesFollowEachShapeWhenOneBecomesWhatAnotherWas() {
+        val a = Any()
+        val b = Any()
+        ShapeStore.setSpawnProof(sphere(8.0).id, true)
+        ShapeStore.setVisible(sphere(9.0), false)
+        MiniHudShapes.followEdits(listOf(sphere(8.0, a), sphere(9.0, b)))
+        MiniHudShapes.followEdits(listOf(sphere(9.0, a), sphere(10.0, b)))
+        assertTrue(ShapeStore.spawnProof(sphere(9.0).id))
+        assertTrue(sphere(9.0).visible)
+        assertFalse(ShapeStore.spawnProof(sphere(10.0).id))
+        assertFalse(sphere(10.0).visible)
+        assertFalse(ShapeStore.spawnProof(sphere(8.0).id))
+    }
+
     /** Two just alike but for their names, both renamed between two looks: the one moved is followed once, not on to the other. */
     @Test
     fun aMovedShapeIsFollowedOnlyOnce(@TempDir folder: Path) {

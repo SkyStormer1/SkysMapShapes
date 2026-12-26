@@ -261,14 +261,15 @@ object MiniHudShapes {
      * shape one block wider quietly showed it again, or stopped the spawn proofing.
      */
     internal fun followEdits(live: List<MiniHudShape>) {
-        val ids = idsIn(live)
         val gone = HashSet(liveMarks.values)
         val changed = live.mapNotNull { shape -> liveMarks[shape.handle ?: return@mapNotNull null]?.takeIf { it != shape.mark }?.to(shape.mark) }
+        val now = changed.mapTo(HashSet()) { it.second }
+        val unchanged = idsIn(live.filter { it.mark !in now || liveMarks[it.handle] == it.mark })
         // Saved once: a shape put back after a crash finds its notes by the id it has here.
         if (changed.isNotEmpty()) ShapeStore.batch {
             ShapeStore.followMoved(changed)
             // Another just like the old one may still be there, with the same id: it keeps the notes too.
-            for ((old, new) in changed) if (old.id != new.id) ShapeStore.carryNotes(old.id, new.id, keep = old.id in ids)
+            ShapeStore.followNotes(changed.map { (old, new) -> old.id to new.id }.filter { (old, new) -> old != new }, unchanged)
         }
         if (ShapeStore.hasMoved) ShapeStore.dropMoved(gone - marksIn(live))
         liveMarks.clear()
@@ -594,9 +595,11 @@ object MiniHudShapes {
         false
     }
 
-    /** Where [shape] is in a list of MiniHUD's saved shapes, by its id; -1 when it is not there. */
-    private fun indexIn(shapes: JsonArray, shape: MiniHudShape): Int = shapes.indexOfFirst { element ->
-        element.isJsonObject && parse(element.asJsonObject, shape.dimension)?.id == shape.id
+    /** Where [shape] is in a list of MiniHUD's saved shapes; -1 when it is not there. */
+    private fun indexIn(shapes: JsonArray, shape: MiniHudShape): Int {
+        val marks = shapes.map { element -> if (element.isJsonObject) parse(element.asJsonObject, shape.dimension)?.mark else null }
+        // Of several in one place, the one with its name and colour.
+        return marks.indexOf(shape.mark).takeIf { it >= 0 } ?: marks.indexOfFirst { it?.id == shape.id }
     }
 
     /**

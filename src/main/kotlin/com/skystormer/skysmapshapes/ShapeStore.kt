@@ -234,16 +234,27 @@ object ShapeStore {
     }
 
     /**
-     * Gives the notes on the shape [from] to the shape [to], which it has become: a MiniHUD shape
-     * changed in MiniHUD, which is another id, or one of this mod's moved there. With [keep], [from]
-     * has them still, as another just like it is still there.
+     * Gives the notes on shapes [changed] in MiniHUD, each from the id it had, to the id it has now; all from the notes
+     * as they were before any of them, as one may have become what another was. [unchanged]: the ids of the shapes there that are as they were, which keep theirs.
      */
-    fun carryNotes(from: String, to: String, keep: Boolean = false) {
-        if (from == to || !carry(from, to, keep)) return
+    fun followNotes(changed: List<Pair<String, String>>, unchanged: Set<String>) {
+        if (changed.isEmpty()) return
+        val moving = changed.flatMapTo(HashSet()) { (from, to) -> listOf(from, to) } - unchanged
+        fun followed(ids: Set<String>): Set<String> = ids - moving + changed.filter { it.first in ids }.map { it.second }
+        fun <V> followed(notes: Map<String, V>): Map<String, V> =
+            notes - moving + changed.mapNotNull { (from, to) -> notes[from]?.let { to to it } }
+        val before = listOf(hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds)
+        hiddenMiniHud = followed(hiddenMiniHud)
+        shownMiniHud = followed(shownMiniHud)
+        hiddenByHideAll = followed(hiddenByHideAll)
+        lightRoles = followed(lightRoles)
+        spawnProofIds = followed(spawnProofIds)
+        if (before == listOf(hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds)) return
         save()
         SpawnProofing.refresh()
     }
 
+    /** Gives the notes on [from], one of this mod's shapes moved into MiniHUD or back, to [to]. With [keep], [from] has them still, as another just like it is there. */
     private fun carry(from: String, to: String, keep: Boolean): Boolean {
         var any = false
         fun carried(ids: Set<String>): Set<String> {

@@ -44,13 +44,20 @@ object JsonFiles {
 
     /** [read] of [path], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. */
     fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, read: () -> Reading = { read(path) }, wanted: () -> Boolean = { true }): Reading {
+        // Seen there once, it is not a world without one when it is gone for a moment: it is being replaced, say.
+        var held: Reading.Held? = null
+        fun gone(reading: Reading) = reading is Reading.Missing && held != null
         for (i in 1 until tries) {
+            val there = Files.exists(path)
             val reading = read()
-            if (reading !is Reading.Held) return reading
-            if (i == 1) Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
+            if (reading !is Reading.Held && !gone(reading)) return reading
+            if (reading is Reading.Held) {
+                if (i == 1) Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
+                if (there) held = reading
+            }
             if (!wanted()) return reading
             Thread.sleep(wait)
         }
-        return read()
+        return read().let { if (gone(it)) held!! else it }
     }
 }

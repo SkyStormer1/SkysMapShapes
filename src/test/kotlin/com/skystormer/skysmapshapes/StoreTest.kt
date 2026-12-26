@@ -60,10 +60,12 @@ class StoreTest {
     fun aFileHeldForAMomentIsReadOnceItIsLetGo(@TempDir folder: Path) {
         val file = folder.resolve("server.json")
         Files.createDirectory(file)
-        val letGo = Thread { Thread.sleep(150); Files.delete(file) }
+        val letGo = Thread { Thread.sleep(150); Files.delete(file); Thread.sleep(100); Files.writeString(folder.resolve("new"), "{}"); Files.move(folder.resolve("new"), file) }
         letGo.start()
-        assertFalse(JsonFiles.readPatiently(file, tries = 200, wait = 20) is JsonFiles.Reading.Held)
+        assertTrue(JsonFiles.readPatiently(file, tries = 200, wait = 20) is JsonFiles.Reading.Read, "gone for a moment is not a world without shapes")
         letGo.join()
+        Files.delete(file)
+        assertTrue(JsonFiles.readPatiently(file) is JsonFiles.Reading.Missing)
         Files.createDirectory(file)
         assertTrue(JsonFiles.readPatiently(file, tries = 3, wait = 1) is JsonFiles.Reading.Held, "but not for ever")
         assertTrue(JsonFiles.readPatiently(file, tries = 1000, wait = 1000) { false } is JsonFiles.Reading.Held, "nor once you have left")
