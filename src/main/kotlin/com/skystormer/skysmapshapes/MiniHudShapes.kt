@@ -379,6 +379,9 @@ object MiniHudShapes {
             if (base == NO_WORLD) return null
             if (base.isNotEmpty()) return base + "_dim_"
         }
+        // Only a server's: what a world on this computer is called there is not known, and a shape moved into a
+        // file MiniHUD does not read would be lost.
+        if (Minecraft.getInstance().currentServer == null) return null
         return ShapeStore.worldKey?.let { it + "_dim_" }
     }
 
