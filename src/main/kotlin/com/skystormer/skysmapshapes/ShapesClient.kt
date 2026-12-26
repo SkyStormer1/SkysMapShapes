@@ -124,6 +124,7 @@ object ShapesClient : ClientModInitializer {
                     true
                 }
             }
+            Worlds.tick(client)
             ShapeStore.tick()
             MiniHudShapes.tick(client)
             LightLevels.tick()

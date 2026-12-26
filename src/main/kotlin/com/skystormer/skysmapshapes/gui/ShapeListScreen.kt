@@ -96,7 +96,8 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
         val here = currentDimension()
         val words = query.trim().lowercase()
         return MapShapes.all()
-            .filter { allDimensions || it.dimension == here }
+            // Another world's of the same server are only in the whole list, or they could never be found again.
+            .filter { allDimensions || (it.dimension == here && ShapeStore.inThisWorld(it)) }
             .filter { words.isEmpty() || it.name.lowercase().contains(words) }
             .sortedWith(compareBy<MapShape>({ it.dimension != here }, { it.dimension }, { it.name.lowercase() }))
     }
@@ -136,6 +137,7 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
                 if (!shape.visible) append("hidden · ")
                 append(shape.describeSizeShort())
                 if (allDimensions) append(" · ").append(Dimensions.name(shape.dimension))
+                if (!ShapeStore.inThisWorld(shape)) append(" · another world of this server")
                 distanceTo(shape)?.let { append(" · ").append(it).append(" away") }
             }
             val line = name.copy().append(Component.literal("  $details").withStyle { it.withColor(DETAILS) })
@@ -164,11 +166,12 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
             x += buttonWidth + GAP
             val go = Button.builder(Component.literal("Go to")) { goTo(shape) }.bounds(x, y, buttonWidth, ROW)
                 .tooltip(Tooltip.create(Component.literal(
-                    if (shape.dimension == mapDimension) "Show this shape on the world map."
+                    if (!ShapeStore.inThisWorld(shape)) "This shape is in another world of this server: go there to see it on the map."
+                    else if (shape.dimension == mapDimension) "Show this shape on the world map."
                     else "This shape is in the ${Dimensions.name(shape.dimension)}: go there to see it on the map."
                 )))
                 .build()
-            go.active = mapDimension != null && shape.dimension == mapDimension
+            go.active = mapDimension != null && shape.dimension == mapDimension && ShapeStore.inThisWorld(shape)
             row(go)
             x += buttonWidth + GAP
             // MiniHUD's shapes are edited and deleted in MiniHUD; deleting one there removes it here.
@@ -243,7 +246,7 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
     /** Whole blocks from you to the shape's centre, when you are in its dimension. */
     private fun distanceTo(shape: MapShape): String? {
         val player = minecraft.player ?: return null
-        if (Dimensions.ofPlayer() != shape.dimension) return null
+        if (Dimensions.ofPlayer() != shape.dimension || !ShapeStore.inThisWorld(shape)) return null
         val b = shape.bounds
         return hypot(b.centreX - player.x, b.centreZ - player.z).toInt().toString()
     }

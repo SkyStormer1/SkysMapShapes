@@ -50,7 +50,9 @@ beacon.
   map, at the Nether coordinates it had for you. Nothing is scaled, and nothing is added to
   anyone's map without them clicking.
 - **Shapes sit under your waypoints**, and a smaller shape always draws on top of a larger one.
-- Shapes are saved per server and per dimension.
+- Shapes are saved per server and per dimension, and with the world they were made in: when one
+  address leads to several worlds (a lobby and a survival world, say), each shows its own, by the
+  world Xaero's map is on. Shapes from before this was kept show in the first world you join.
 
 ## With MiniHUD
 

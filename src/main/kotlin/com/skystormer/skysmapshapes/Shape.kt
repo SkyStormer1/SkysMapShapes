@@ -17,6 +17,8 @@ import java.util.UUID
  * @property lineWidth outline thickness in screen pixels, before the global thickness scale.
  * @property y the height it was made at, when known (a waypoint's, or a shared MiniHUD shape's):
  *   used as its height when it is made in MiniHUD, and sent along when it is shared.
+ * @property world which of the server's worlds it is in, for one with several behind its address
+ *   ([Worlds]); null for the main one.
  */
 data class Shape(
     override val id: String = UUID.randomUUID().toString(),
@@ -34,6 +36,7 @@ data class Shape(
     override val visible: Boolean = true,
     val y: Int? = null,
     val lineWidth: Float = Config.DEFAULT_LINE_WIDTH,
+    val world: String? = null,
 ) : MapShape {
 
     enum class Type(val title: String, val sized: Sized) {

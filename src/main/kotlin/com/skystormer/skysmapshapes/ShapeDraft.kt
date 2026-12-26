@@ -41,10 +41,10 @@ internal class ShapeDraft {
         if (!shape.isValid()) return "That size or place is beyond any world."
         if (stored != null) {
             // Hidden or shown from the panel while the editor was open: that stands.
-            ShapeStore.put(shape.copy(id = stored.id, visible = stored.visible))
+            ShapeStore.put(shape.copy(id = stored.id, visible = stored.visible, world = stored.world))
             return null
         }
-        val made = shape.copy(id = UUID.randomUUID().toString())
+        val made = shape.copy(id = UUID.randomUUID().toString(), world = Worlds.of(shape.dimension))
         if (miniHud == null) {
             ShapeStore.put(made)
             return null

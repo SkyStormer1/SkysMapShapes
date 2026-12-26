@@ -166,6 +166,7 @@ object ShapeStore {
             Say.tell("Sky's Map Shapes could not read all of what it saved for $name. The file is kept as ${copy.fileName}; see the log.")
         }
         take(contents ?: Contents())
+        Worlds.open(contents?.mains.orEmpty())
         file = path
         Log.info("Loaded {} shape(s) for {} from {}", all.size, name, path)
     }
@@ -293,6 +294,16 @@ object ShapeStore {
         return back
     }
 
+    /** Another world of the server is shown now ([Worlds]): what was made from the shapes is made again. */
+    fun worldSwitched() {
+        version++
+    }
+
+    /** A dimension's main world is known now, to be saved with the shapes: with none, there is nothing it would keep apart. */
+    fun mainsChanged() {
+        if (all.isNotEmpty() || unread.isNotEmpty()) save()
+    }
+
     /** Called every client tick: tries again to save what could not be. */
     fun tick() {
         if (unsaved && retry.due()) save()
@@ -307,6 +318,7 @@ object ShapeStore {
         locked = false
         unsaved = false
         take(Contents())
+        Worlds.leave()
     }
 
     /** Whether the shape with [id] is spawn-proofed. */
@@ -450,8 +462,14 @@ object ShapeStore {
     /** How many of [shapes] Hide all hid and Show all would bring back. */
     fun hiddenByHideAll(shapes: List<MapShape>): Int = shapes.count { it.id in hiddenByHideAll }
 
-    /** The shapes in [dimension], in no particular order; [MapShapes.visibleIn] gives the drawing order. */
-    fun inDimension(dimension: String): List<Shape> = all.filter { it.dimension == dimension }
+    /** The shapes in [dimension] of the world you are in, in no particular order; [MapShapes.visibleIn] gives the drawing order. */
+    fun inDimension(dimension: String): List<Shape> {
+        val world = Worlds.of(dimension)
+        return all.filter { it.dimension == dimension && it.world == world }
+    }
+
+    /** Whether [shape] is in the world of the server you are in: always, for one of MiniHUD's, which does not tell them apart. */
+    fun inThisWorld(shape: MapShape): Boolean = shape !is Shape || shape.world == Worlds.of(shape.dimension)
 
     fun byId(id: String): Shape? = all.firstOrNull { it.id == id }
 
@@ -515,6 +533,8 @@ object ShapeStore {
         val hiddenByHideAll: Map<String, Set<String>> = emptyMap(),
         val lightRoles: Map<String, LightLevels.Role> = emptyMap(),
         val spawnProofIds: Set<String> = emptySet(),
+        /** Which of the server's worlds is the main one, by dimension ([Worlds.mains]). */
+        val mains: Map<String, String> = emptyMap(),
         /** False when something in the file could be neither read nor kept as it was. */
         val whole: Boolean = true,
     )
@@ -564,6 +584,7 @@ object ShapeStore {
                 it.asJsonObject.entrySet().mapNotNull { (id, role) -> LightLevels.Role.fromSaved(role.asString)?.let { id to it } }.toMap()
             },
             spawnProofIds = note("spawnProof", emptySet(), ::ids),
+            mains = note("main_worlds", emptyMap()) { it.asJsonObject.entrySet().associate { (dimension, id) -> dimension to id.asString } },
             whole = whole,
         )
     }
@@ -603,7 +624,7 @@ object ShapeStore {
             return
         }
         try {
-            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds)))
+            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty())))
             if (unsaved) Say.tell("Your shapes are saved again.")
             unsaved = false
         } catch (e: Exception) {
@@ -620,6 +641,7 @@ object ShapeStore {
     fun write(contents: Contents): String {
         val json = JsonObject()
         json.addProperty("version", 1)
+        if (contents.mains.isNotEmpty()) json.add("main_worlds", JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
         json.add("shapes", JsonArray().also { a ->
             contents.shapes.forEach { a.add(toJson(it)) }
             contents.unread.forEach(a::add)
@@ -646,6 +668,7 @@ object ShapeStore {
         addProperty("id", shape.id)
         addProperty("label", shape.label)
         addProperty("dimension", shape.dimension)
+        shape.world?.let { addProperty("world", it) }
         addProperty("type", shape.type.name.lowercase())
         addProperty("x", shape.x)
         addProperty("z", shape.z)
@@ -668,6 +691,7 @@ object ShapeStore {
         id = json.get("id")?.asString ?: UUID.randomUUID().toString(),
         label = json.get("label")?.asString ?: "",
         dimension = json.get("dimension").asString,
+        world = json.get("world")?.takeIf { !it.isJsonNull }?.asString,
         type = Shape.Type.valueOf(json.get("type").asString.uppercase()),
         x = json.get("x").asInt,
         z = json.get("z").asInt,
