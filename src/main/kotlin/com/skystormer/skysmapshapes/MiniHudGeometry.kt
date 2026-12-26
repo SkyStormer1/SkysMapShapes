@@ -187,6 +187,9 @@ internal object MiniHudGeometry {
     private const val MAX_RADIUS_LIMIT = 1_000_000
     private const val ELLIPSOID_MAX_RADIUS = 1024.0
 
+    /** The longest a box can be on any side: MiniHUD draws a longer one as a single block at 0, 0, 0. */
+    private const val MAX_BOX = 10_000.0
+
     /**
      * The most blocks' worth of shape this mod puts into MiniHUD. MiniHUD draws every block face of
      * a shape into one buffer that holds about four million faces, and goes over it with no check:
@@ -214,6 +217,7 @@ internal object MiniHudGeometry {
             blocks != null && blocks > MAX_BLOCKS ->
                 "Too big for MiniHUD: it would draw about ${millions(blocks)} million blocks of it, and much over " +
                     "${millions(MAX_BLOCKS)} million can crash the game. ${largest(shape, form)} It stays on this mod's map."
+            shape.type == Shape.Type.RECTANGLE && maxOf(shape.width, shape.length) > MAX_BOX -> boxTooBig(maxOf(shape.width, shape.length))
             shape.type == Shape.Type.ELLIPSE && shape.length / 2 > ELLIPSOID_MAX_RADIUS ->
                 "MiniHUD's ellipsoids are at most ${Shape.number(ELLIPSOID_MAX_RADIUS * 2)} blocks north to south, " +
                     "and this one is ${Shape.number(shape.length)}. It stays on this mod's map."
@@ -221,6 +225,16 @@ internal object MiniHudGeometry {
                 "MiniHUD's shapes are at most ${Shape.number(MAX_RADIUS_LIMIT - 2.0)} blocks from the middle to the edge. It stays on this mod's map."
             else -> null
         }
+    }
+
+    private fun boxTooBig(longest: Double) = "MiniHUD's boxes are at most ${Shape.number(MAX_BOX)} blocks on any side, " +
+        "and this one is ${Shape.number(longest)}. It stays on this mod's map."
+
+    /** The longest side of the box [json] is; null for anything else. */
+    private fun longestSide(json: JsonObject): Double? {
+        val a = vec(json, "corner1") ?: return null
+        val b = vec(json, "corner2") ?: return null
+        return (0..2).maxOf { Math.abs(a[it] - b[it]) }
     }
 
     /**
@@ -270,6 +284,7 @@ internal object MiniHudGeometry {
             blocks != null && blocks > MAX_BLOCKS ->
                 "Too big for MiniHUD: it would draw about ${millions(blocks)} million blocks of it, and much over " +
                     "${millions(MAX_BLOCKS)} million can crash the game. It stays on this mod's map."
+            longestSide(json)?.let { it > MAX_BOX } == true -> boxTooBig(longestSide(json)!!)
             type == "ellipsoid_spawn" && (number(json, "radius_z") ?: 0.0) > ELLIPSOID_MAX_RADIUS ->
                 "MiniHUD's ellipsoids are at most ${Shape.number(ELLIPSOID_MAX_RADIUS * 2)} blocks north to south, " +
                     "and this one is ${Shape.number(number(json, "radius_z")!! * 2)}. It stays on this mod's map."

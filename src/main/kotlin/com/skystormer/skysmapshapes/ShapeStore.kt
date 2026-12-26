@@ -378,8 +378,9 @@ object ShapeStore {
      */
     fun setInMiniHud(shape: MiniHudShape, on: Boolean): Boolean {
         val onMap = shape.visible
-        // Switching on a shape MiniHUD cannot draw would crash the game, however it was made.
-        if (on) shape.asOwnShape()?.let { MiniHudGeometry.whyTooBig(it, MiniHudGeometry.formOfType(shape.typeId)) }?.let { why ->
+        // Switching on a shape MiniHUD cannot draw would crash the game, however it was made. Asked of
+        // MiniHUD's own sizes: its outline says nothing of how tall it is.
+        if (on) shape.whyTooBig()?.let { why ->
             Log.info("Left {} off in MiniHUD: {}", shape.name, why)
             MapMenus.say(why.substringBefore(" It stays") + " It stays off in MiniHUD.")
             return false

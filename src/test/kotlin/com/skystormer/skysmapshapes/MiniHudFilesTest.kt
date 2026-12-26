@@ -4,6 +4,8 @@ import com.google.gson.JsonParser
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -110,5 +112,25 @@ class MiniHudFilesTest {
         assertEquals("my_mod:caves", MiniHudShapes.dimensionFromFile("my_mod_caves", dimensions))
         assertEquals("my_mod:deep_caves", MiniHudShapes.dimensionFromFile("my_mod_deep_caves", dimensions))
         assertEquals(Dimensions.NETHER, MiniHudShapes.dimensionFromFile("minecraft_the_nether", emptyList()))
+    }
+
+    /** MiniHUD draws a box over 10,000 blocks on any side as one block at 0, 0, 0. */
+    @Test
+    fun aBoxTooLongForMiniHudStaysOnTheMap() {
+        fun box(width: Double) = Shape(label = "", dimension = "minecraft:overworld", type = Shape.Type.RECTANGLE, x = -9, z = 4, width = width, length = 5.0, colour = Colours.RED.argb)
+        assertNull(MiniHudGeometry.whyTooBig(box(10_000.0)))
+        assertNotNull(MiniHudGeometry.whyTooBig(box(10_001.0)))
+        assertNull(MiniHudGeometry.whyTooBig(MiniHudGeometry.toMiniHudJson(box(10_000.0), 64)!!))
+        val tall = JsonParser.parseString("""{"type":"box","corner1":[0,-6000,0],"corner2":[5,6000,5]}""").asJsonObject
+        assertNotNull(MiniHudGeometry.whyTooBig(tall))
+    }
+
+    /** Switched back on by its real height, not the 256 a new one is given. */
+    @Test
+    fun whetherMiniHudCanDrawAShapeIsAskedOfItsOwnSizes() {
+        fun cylinder(radius: Int, height: Int) = MiniHudShapes.parse(JsonParser.parseString(
+            """{"type":"circle","center":[0.5,64.0,0.5],"main_axis":"UP","radius":$radius.0,"height":$height,"max_radius":1000}""").asJsonObject, "minecraft:overworld")!!
+        assertNull(cylinder(990, 1).whyTooBig(), "wide and flat")
+        assertNotNull(cylinder(100, 5000).whyTooBig(), "narrow and very tall")
     }
 }

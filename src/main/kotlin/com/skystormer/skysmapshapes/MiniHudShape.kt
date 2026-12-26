@@ -28,6 +28,12 @@ class MiniHudShape(
         id, label, dimension, colour, geometry, typeId, on, centreY, handle, file, volume, sizes,
     )
 
+    /** Why MiniHUD could not draw it at the sizes it has there, for the player; null when it can. */
+    fun whyTooBig(): String? {
+        val real = sizes ?: return asOwnShape()?.let { MiniHudGeometry.whyTooBig(it, MiniHudGeometry.formOfType(typeId)) }
+        return MiniHudGeometry.whyTooBig(real.deepCopy().apply { addProperty("type", typeId) })
+    }
+
     /** Whether MiniHUD's editor can be opened on it from here: only in the dimension you are in. */
     val editable: Boolean get() = handle != null
 
