@@ -11,6 +11,7 @@ import com.skystormer.skysmapshapes.MiniHudShape
 import com.skystormer.skysmapshapes.MiniHudShapes
 import com.skystormer.skysmapshapes.Shape
 import com.skystormer.skysmapshapes.ShapeStore
+import com.skystormer.skysmapshapes.Worlds
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.CycleButton
@@ -39,6 +40,10 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
     /** The list itself, replaced on every change without touching the search box. */
     private val list = PagedRows({ addRenderableWidget(it) }, { removeWidget(it) })
     private lateinit var showAll: Button
+
+    /** What the rows were made from that changes by itself: Move waits for Xaero's map to know the world. */
+    private var madeFrom: Any? = null
+    private fun worldNow(): Any = Worlds.ids to Worlds.allKnown()
 
     override val columnWidth: Int get() = minOf(MAX_WIDTH, width - 16)
     override val margin = 6
@@ -91,17 +96,24 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
         refreshRows()
     }
 
+    override fun tick() {
+        super.tick()
+        if (worldNow() != madeFrom) refreshRows()
+    }
+
     /** The shapes this list shows: matching the search, in the chosen dimensions. */
     private fun shapes(): List<MapShape> {
         val here = currentDimension()
         val words = query.trim().lowercase()
         return MapShapes.all()
-            .filter { allDimensions || it.dimension == here }
+            // Another world's of the same server are only in the whole list, or they could never be found again.
+            .filter { allDimensions || (it.dimension == here && ShapeStore.inThisWorld(it)) }
             .filter { words.isEmpty() || it.name.lowercase().contains(words) }
             .sortedWith(compareBy<MapShape>({ it.dimension != here }, { it.dimension }, { it.name.lowercase() }))
     }
 
     private fun refreshRows() {
+        madeFrom = worldNow()
         val shapes = shapes()
         val shown = list.pageOf(shapes)
         val remembered = ShapeStore.hiddenByHideAll(shapes)
@@ -136,6 +148,7 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
                 if (!shape.visible) append("hidden · ")
                 append(shape.describeSizeShort())
                 if (allDimensions) append(" · ").append(Dimensions.name(shape.dimension))
+                if (!ShapeStore.inThisWorld(shape)) append(" · another world of this server")
                 distanceTo(shape)?.let { append(" · ").append(it).append(" away") }
             }
             val line = name.copy().append(Component.literal("  $details").withStyle { it.withColor(DETAILS) })
@@ -162,13 +175,22 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
             }
             row(hide.build())
             x += buttonWidth + GAP
-            val go = Button.builder(Component.literal("Go to")) { goTo(shape) }.bounds(x, y, buttonWidth, ROW)
+            // It cannot be gone to from here, so one in another world of the server has moving in that place.
+            val elsewhere = (shape as? Shape)?.takeIf { !ShapeStore.inThisWorld(it) }
+            val go = if (elsewhere != null) Button.builder(Component.literal("Move")) {
+                ShapeStore.moveHere(listOf(elsewhere))
+                refreshRows()
+            }.bounds(x, y, buttonWidth, ROW).tooltip(Tooltip.create(Component.literal(
+                "Move to this world\nThis shape is in another world of this server, and shows only there. " +
+                    if (ShapeStore.canMoveHere(elsewhere)) "This keeps it with the one you are in instead, at the same place. It can be moved back the same way."
+                    else "It can be moved here once Xaero's map knows which world of the ${Dimensions.name(shape.dimension)} this is: go there first."
+            ))).build() else Button.builder(Component.literal("Go to")) { goTo(shape) }.bounds(x, y, buttonWidth, ROW)
                 .tooltip(Tooltip.create(Component.literal(
                     if (shape.dimension == mapDimension) "Show this shape on the world map."
                     else "This shape is in the ${Dimensions.name(shape.dimension)}: go there to see it on the map."
                 )))
                 .build()
-            go.active = mapDimension != null && shape.dimension == mapDimension
+            go.active = if (elsewhere != null) ShapeStore.canMoveHere(elsewhere) else mapDimension != null && shape.dimension == mapDimension
             row(go)
             x += buttonWidth + GAP
             // MiniHUD's shapes are edited and deleted in MiniHUD; deleting one there removes it here.
@@ -243,7 +265,7 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
     /** Whole blocks from you to the shape's centre, when you are in its dimension. */
     private fun distanceTo(shape: MapShape): String? {
         val player = minecraft.player ?: return null
-        if (Dimensions.ofPlayer() != shape.dimension) return null
+        if (Dimensions.ofPlayer() != shape.dimension || !ShapeStore.inThisWorld(shape)) return null
         val b = shape.bounds
         return hypot(b.centreX - player.x, b.centreZ - player.z).toInt().toString()
     }

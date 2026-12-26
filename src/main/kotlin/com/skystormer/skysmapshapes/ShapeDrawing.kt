@@ -28,20 +28,23 @@ object ShapeDrawing {
 
     @JvmStatic
     fun drawWorldMap(
-        mapProcessor: MapProcessor, matrix: Matrix4f, originX: Int, originZ: Int, cameraX: Double, cameraZ: Double,
-        mouseX: Int, mouseZ: Int, updateHover: Boolean,
+        matrix: Matrix4f, originX: Int, originZ: Int, cameraX: Double, cameraZ: Double,
+        mouseX: Int, mouseZ: Int, updateHover: Boolean, mouseOnMap: Boolean,
     ) {
         if (!worldMapHookRan) {
             worldMapHookRan = true
             Log.info("World map hook working")
         }
-        if (!Config.enabled || !Config.showOnWorldMap) return ShapeHover.clear()
+        if (!Config.enabled) return ShapeHover.clear()
         try {
             val blocksPerUnit = blocksPerUnit(matrix)
             AddShapeWindow.mouseOnMap(mouseX, mouseZ, blocksPerUnit)
-            val shapes = shapesFor(mapProcessor) ?: return ShapeHover.clear()
+            val dimension = Dimensions.ofMap() ?: return ShapeHover.clear()
+            // With shapes off on the world map, one being made there is still drawn: it could not be sized unseen.
+            val shapes = if (Config.showOnWorldMap) MapShapes.visibleIn(dimension) else listOfNotNull(AddShapeWindow.draft()?.takeIf { it.dimension == dimension })
+            if (shapes.isEmpty()) return ShapeHover.clear()
             // While a shape is being made, the mouse is for it, not for hovering the others.
-            if (AddShapeWindow.active) ShapeHover.clear()
+            if (AddShapeWindow.active || !mouseOnMap) ShapeHover.clear()
             else if (updateHover) ShapeHover.update(shapes, mouseX, mouseZ, blocksPerUnit)
             // How much of the world is on screen. Xaero's units are at most window pixels, so
             // measuring with the window's size never sees too little.

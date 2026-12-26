@@ -53,6 +53,9 @@ dependencies {
     compileOnly(files(xaeroLibJar()))
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    // For the tests of what is asked of Litematica.
+    testImplementation("maven.modrinth:litematica:${property("litematica_version")}")
+    testImplementation("maven.modrinth:malilib:${property("malilib_version")}")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

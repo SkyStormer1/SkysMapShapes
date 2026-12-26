@@ -125,6 +125,27 @@ object AddShapeWindow {
     private var mouseZ = 0
     private var blocksPerUnit = 1f
 
+    /** Whether the map has said where the mouse is since the window opened: until then nothing follows it. */
+    private var mouseKnown = false
+
+    /** Set when drawing the window failed: it is closed at the end of the frame. */
+    private var failed = false
+
+    /**
+     * Whether the map shows the dimension the shape is in. Switched to another with the window open,
+     * the shape is not there to size or drag, and the mouse is on the wrong map.
+     */
+    private fun onItsMap() = Dimensions.ofMap() == dimension
+
+    /** Runs [block], giving [otherwise] when it fails: that closes the window, and the game goes on. */
+    private inline fun <T> safely(otherwise: T, block: () -> T): T = try {
+        block()
+    } catch (e: Throwable) {
+        Log.error("The add shape window failed, and is closed", e)
+        close()
+        otherwise
+    }
+
     val active get() = screen != null
 
     /** The form picked, or the first MiniHUD has for this kind of shape. */
@@ -141,11 +162,12 @@ object AddShapeWindow {
         mouseX = x
         mouseZ = z
         blocksPerUnit = perUnit
+        mouseKnown = true
     }
 
     /** Where handles go, in blocks: the centre, and for a width and length shape its corners and the middles of its sides. */
     fun handles(): List<DoubleArray> {
-        if (screen == null) return emptyList()
+        if (screen == null || !onItsMap()) return emptyList()
         val shape = build()
         val b = shape.bounds
         val centre = doubleArrayOf(b.centreX, b.centreZ)
@@ -204,6 +226,7 @@ object AddShapeWindow {
 
     /** The main measuring lines, with what each says: the radius, or the width and the length. */
     private fun measures(): List<Pair<String, DoubleArray>> {
+        if (!onItsMap()) return emptyList()
         if (type.sized == Shape.Sized.RADIUS) {
             val l = measureLines().firstOrNull() ?: return emptyList()
             return listOf("r ${Shape.number(radius)}" to l)
@@ -220,7 +243,7 @@ object AddShapeWindow {
      * across the middle, each with a tick across both ends.
      */
     fun measureLines(): List<DoubleArray> {
-        if (screen == null) return emptyList()
+        if (screen == null || !onItsMap()) return emptyList()
         val tick = 4.0 * blocksPerUnit
         val out = ArrayList<DoubleArray>()
         fun line(x1: Double, z1: Double, x2: Double, z2: Double) {
@@ -293,10 +316,49 @@ object AddShapeWindow {
     /** Lays out the boxes and puts the panel on the map, in front of the others. */
     private fun show(map: Screen) {
         layoutWidgets()
+        redock(map)
         val panel = Frame(map)
         frame = panel
         Screens.getWidgets(map).add(panel)
         panel.toFront()
+    }
+
+    /**
+     * Docks the window where it was last docked: under the bottom panel of that stack now, in its size
+     * and width. Settled once, here, in the settings: they are what the panel then compares itself
+     * with every frame, and saves when it differs.
+     */
+    private fun redock(map: Screen) {
+        val onto = bottomOf(Config.addUnder, map) ?: return
+        (onto["id"] as? String)?.let { Config.addUnder = it }
+        (onto["scale"] as? Number)?.let { Config.addScale = it.toFloat() }
+        (onto["extra"] as? Number)?.let { Config.addExtra = it.toInt() }
+    }
+
+    /** The records of the panels on [map], this window's among them (see [DockPanel]). */
+    private fun panels(map: Screen): List<MutableMap<String, Any>> {
+        @Suppress("UNCHECKED_CAST")
+        val share = FabricLoader.getInstance().objectShare.get("skysmaps:panels") as? Map<String, Any> ?: return emptyList()
+        val key = System.identityHashCode(map)
+        return share.entries.filter { it.key.startsWith("panel:") }
+            .mapNotNull { @Suppress("UNCHECKED_CAST") (it.value as? MutableMap<String, Any>) }
+            .filter { it["screen"] == key }
+    }
+
+    /**
+     * The bottom panel of the stack the panel called [id] is in, on [map], to dock under: the one
+     * named, unless another panel has been docked under it since.
+     */
+    private fun bottomOf(id: String, map: Screen): Map<String, Any>? {
+        if (id.isEmpty()) return null
+        val records = panels(map).filter { it["id"] != ID }
+        var at = records.firstOrNull { it["id"] == id } ?: return null
+        val seen = hashSetOf(id)
+        while (true) {
+            val below = records.firstOrNull { it["under"] == at["id"] } ?: return at
+            if (!seen.add(below["id"] as? String ?: return at)) return at
+            at = below
+        }
     }
 
     private fun reset(map: Screen, shape: Shape?, dimension: String) {
@@ -325,7 +387,7 @@ object AddShapeWindow {
         if (screen != null && screen !== map) close()
         if (screen === map) show(map)
 
-        ScreenMouseEvents.allowMouseClick(map).register { s, event -> if (screen === s) click(s, event) else true }
+        ScreenMouseEvents.allowMouseClick(map).register { s, event -> if (screen === s) safely(true) { click(s, event) } else true }
         ScreenMouseEvents.allowMouseDrag(map).register { s, _, _, _ -> !(screen === s && drag != null) }
         ScreenMouseEvents.allowMouseRelease(map).register { s, _ ->
             if (screen === s && drag != null) {
@@ -334,8 +396,10 @@ object AddShapeWindow {
             } else true
         }
         ScreenMouseEvents.allowMouseScroll(map).register { s, mx, my, _, _ -> !(screen === s && inside(mx, my)) }
-        ScreenKeyboardEvents.allowKeyPress(map).register { s, event -> if (screen === s) key(event) else true }
-        ScreenEvents.afterExtract(map).register { s, graphics, mx, my, _ -> if (screen === s) frame(graphics, mx, my) }
+        ScreenKeyboardEvents.allowKeyPress(map).register { s, event -> if (screen === s) safely(false) { key(event) } else true }
+        ScreenEvents.afterExtract(map).register { s, graphics, mx, my, _ ->
+            if (screen === s) safely(Unit) { if (failed) close() else frame(graphics, mx, my) }
+        }
         ScreenEvents.remove(map).register { s -> if (screen === s) close() }
     }
 
@@ -351,6 +415,8 @@ object AddShapeWindow {
         existing = null
         drag = null
         tracking = false
+        mouseKnown = false
+        failed = false
     }
 
     // ---------- the shape ----------
@@ -362,16 +428,15 @@ object AddShapeWindow {
             return Shape(id = id, label = label, dimension = dimension, type = type, x = cx, z = cz, radius = radius,
                 colour = colour, fill = fill, lineWidth = lineWidth, y = y)
         }
-        val w = maxX - minX
-        val l = maxZ - minZ
-        val centreX = (minX + maxX) / 2
-        val centreZ = (minZ + maxZ) / 2
-        // A rectangle starting on block edges keeps them exactly; otherwise it is centred on a block.
-        return if (type == Shape.Type.RECTANGLE && minX == floor(minX) && minZ == floor(minZ))
-            Shape(id = id, label = label, dimension = dimension, type = type, x = minX.toInt(), z = minZ.toInt(), width = w, length = l,
-                anchor = Shape.Anchor.CORNER, colour = colour, fill = fill, lineWidth = lineWidth, y = y)
-        else Shape(id = id, label = label, dimension = dimension, type = type, x = (centreX - 0.5).roundToInt(), z = (centreZ - 0.5).roundToInt(),
-            width = w, length = l, colour = colour, fill = fill, lineWidth = lineWidth, y = y)
+        return ShapeDraft.between(Shape(id = id, label = label, dimension = dimension, type = type, x = 0, z = 0,
+            colour = colour, fill = fill, lineWidth = lineWidth, y = y), minX, minZ, maxX, maxZ)
+    }
+
+    /** Puts the edges where the shape really comes out, so its handles, its measurements and the boxes agree with what is drawn. */
+    private fun settleEdges() {
+        if (type.sized != Shape.Sized.WIDTH_LENGTH) return
+        val b = build().bounds
+        minX = b.minX; minZ = b.minZ; maxX = b.maxX; maxZ = b.maxZ
     }
 
     private fun edgesFromRadius() {
@@ -593,7 +658,7 @@ object AddShapeWindow {
             draft.forget()
             return
         }
-        val v = text.trim().toDoubleOrNull() ?: return
+        val v = ShapeDraft.place(text) ?: return
         when (key) {
             "x" -> if (type.sized == Shape.Sized.RADIUS) cx = v.roundToInt() else { val w = maxX - minX; minX = v - w / 2; maxX = v + w / 2 }
             "z" -> if (type.sized == Shape.Sized.RADIUS) cz = v.roundToInt() else { val l = maxZ - minZ; minZ = v - l / 2; maxZ = v + l / 2 }
@@ -611,13 +676,14 @@ object AddShapeWindow {
                 tracking = false
             }
         }
+        settleEdges()
         sync(key)
     }
 
     /** Arrow keys step a number box by one, or ten with Shift. */
     private fun step(key: String, up: Boolean, shift: Boolean) {
         val box = boxes[key] ?: return
-        val v = box.value.trim().toDoubleOrNull() ?: return
+        val v = ShapeDraft.place(box.value) ?: return
         val stepped = v + (if (up) 1 else -1) * (if (shift) 10 else 1)
         box.value = Shape.number(stepped)
     }
@@ -630,6 +696,7 @@ object AddShapeWindow {
     private fun inside(mx: Double, my: Double) = frame?.let { mx >= it.x && mx < it.x + it.width && my >= it.y && my < it.y + it.height } ?: false
 
     private fun hint(): String = message ?: when {
+        !onItsMap() -> "The map shows another dimension. Switch it back to the ${Dimensions.name(dimension)} to see and size this shape."
         tracking -> "Move the mouse to size it, click to lock it. Or type a number. Enter ${if (existing == null) "creates" else "saves"} it."
         type.sized == Shape.Sized.WIDTH_LENGTH -> "Type corners, or drag a corner or a side on the map. Drag inside to move it. Enter ${if (existing == null) "creates" else "saves"} it."
         else -> "Type a size, or drag its outline on the map. Drag inside to move it. Enter ${if (existing == null) "creates" else "saves"} it."
@@ -648,7 +715,7 @@ object AddShapeWindow {
         }
         if (Screens.getWidgets(s).any { it.visible && it.isMouseOver(mx, my) }) return true
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false
-        if (tracking) {
+        if (tracking && onItsMap()) {
             tracking = false
             return false
         }
@@ -665,6 +732,7 @@ object AddShapeWindow {
 
     /** What a press on the map at the mouse would drag, or null to let the map pan. */
     private fun hitTest(): Drag? {
+        if (!mouseKnown || !onItsMap()) return null
         val shape = build()
         val px = mouseX + 0.5
         val pz = mouseZ + 0.5
@@ -703,11 +771,11 @@ object AddShapeWindow {
 
     /** A letter typed on the map, for the box that has the keyboard: true when it took it. */
     @JvmStatic
-    fun charTyped(event: CharacterEvent): Boolean {
+    fun charTyped(event: CharacterEvent): Boolean = safely(true) {
         if (screen == null) return false
         val box = focusedKey()?.let { boxes[it] } ?: return false
         box.charTyped(event)
-        return true
+        true
     }
 
     private fun key(event: KeyEvent): Boolean {
@@ -743,6 +811,7 @@ object AddShapeWindow {
 
     /** Each frame: the size follows the mouse while tracking or dragging, and each measuring line says its length. */
     private fun frame(graphics: GuiGraphicsExtractor, mouseScreenX: Int, mouseScreenY: Int) {
+        if (!mouseKnown || !onItsMap()) return
         val d = drag
         val before = build()
         when {
@@ -768,6 +837,7 @@ object AddShapeWindow {
             d == Drag.SIDE_Z -> { val ez = edgeFor(mouseZ, dragFixedZ); minZ = minOf(dragFixedZ, ez); maxZ = maxOf(dragFixedZ, ez) }
             tracking && !inside(mouseScreenX.toDouble(), mouseScreenY.toDouble()) -> sizeTo(mouseX, mouseZ)
         }
+        settleEdges()
         if (build() != before) {
             message = null
             sync(null)
@@ -836,17 +906,22 @@ object AddShapeWindow {
         override var savedOpen: Boolean
             get() = Config.addOpen
             set(value) { Config.addOpen = value }
-        // Docking where it was last docked: the size and width are the stack's, so it opens matching it.
-        private val dockOnto: Map<String, Any>? by lazy { bottomOf(Config.addUnder) }
         override var savedScale: Float
-            get() = (dockOnto?.get("scale") as? Number)?.toFloat() ?: Config.addScale
+            get() = Config.addScale
             set(value) { Config.addScale = value }
         override var savedExtra: Int
-            get() = (dockOnto?.get("extra") as? Number)?.toInt() ?: Config.addExtra
+            get() = Config.addExtra
             set(value) { Config.addExtra = value }
         override var savedUnder: String
-            get() = (dockOnto?.get("id") as? String) ?: ""
-            set(value) { Config.addUnder = value }
+            get() = if (undocked) "" else Config.addUnder
+            set(value) {
+                undocked = false
+                Config.addUnder = value
+            }
+
+        /** Off its stack for want of room, this once: where it docks is still remembered ([standAlone]). */
+        private var undocked = false
+
         override val maxScale get() = Config.panelMaxScale
         override fun save() = Config.save()
 
@@ -857,25 +932,44 @@ object AddShapeWindow {
         override fun itemCount() = maxOf(1, ceil(contentHeight / ROW.toDouble()).toInt())
 
         /**
-         * The bottom panel of the stack the panel called [id] is in, on this screen, to dock under:
-         * the one named, unless another panel has been docked under it since.
+         * Comes off its stack when the stack cannot be made short enough for all of the window to
+         * show, as its buttons are at the bottom: every open panel above it keeps at least one line.
+         * It then stands as low as it fits, to the left of the stack.
          */
-        private fun bottomOf(id: String): Map<String, Any>? {
-            if (id.isEmpty()) return null
-            @Suppress("UNCHECKED_CAST")
-            val share = FabricLoader.getInstance().objectShare.get("skysmaps:panels") as? Map<String, Any> ?: return null
-            val key = System.identityHashCode(screen)
-            val records = share.entries.filter { it.key.startsWith("panel:") && it.key != "panel:$ID" }
-                .mapNotNull { @Suppress("UNCHECKED_CAST") (it.value as? Map<String, Any>) }
-                .filter { it["screen"] == key }
-            var at = records.firstOrNull { it["id"] == id } ?: return null
-            val seen = hashSetOf(id)
-            while (true) {
-                val below = records.firstOrNull { it["under"] == at["id"] } ?: return at
-                if (!seen.add(below["id"] as? String ?: return at)) return at
-                at = below
+        private fun standAlone() {
+            if (!open) return
+            val records = panels(screen)
+            val mine = records.firstOrNull { it["id"] == ID } ?: return
+            var above = 0.0
+            var under = mine["under"] as? String ?: ""
+            if (under.isEmpty()) return
+            val seen = hashSetOf(ID)
+            while (seen.add(under)) {
+                val panel = records.firstOrNull { it["id"] == under } ?: break
+                val lines = (panel["fixed"] as? Number)?.toInt() ?: ROW
+                above += (lines + if (panel["open"] == true) ROW else 0) * scale
+                under = panel["under"] as? String ?: ""
+            }
+            if (above == 0.0 || above + height <= screen.height) return
+            undocked = true
+            mine["under"] = ""
+            mine["left"] = maxOf(0, x - width - GAP)
+            mine["top"] = maxOf(0, screen.height - height)
+        }
+
+        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+            try {
+                super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick)
+            } catch (e: Throwable) {
+                // Closed once the screen has gone through its widgets, not in the middle of it.
+                Log.error("The add shape window failed, and is closed", e)
+                visible = false
+                failed = true
             }
         }
+
+        override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
+            safely(true) { super.mouseClicked(event, doubleClick) }
 
         override fun afterLayout() {
             // A stack is as wide as its widest panel: the boxes widen with it.
@@ -884,6 +978,7 @@ object AddShapeWindow {
                 inner = baseWidth - PAD * 2
                 layoutWidgets()
             }
+            standAlone()
         }
 
         override fun drawLocal(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean, partialTick: Float) {

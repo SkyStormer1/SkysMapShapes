@@ -41,6 +41,8 @@ class ShapeEditScreen private constructor(
     private val sharedY: Int? = null,
     /** The shared MiniHUD shape's own sizes, for making the same one again ([MiniHudGeometry.forMiniHud]). */
     private val sharedSizes: com.google.gson.JsonObject? = null,
+    /** Whether it came with sizes that make another shape than the one shown, which were dropped. */
+    private val sizesDropped: Boolean = false,
 ) : Screen(Component.literal(if (existing == null) "Add a shape" else "Edit shape")) {
 
     /** Where the fields start from: the shape being edited, or one being copied. */
@@ -83,6 +85,8 @@ class ShapeEditScreen private constructor(
     private var lengthText = from?.takeIf { it.type.sized == Shape.Sized.WIDTH_LENGTH }?.length?.let(Shape::number) ?: "32"
     private var message: Component = when {
         existing != null || template == null -> Component.empty()
+        sizesDropped && MiniHudShapes.installed ->
+            Component.literal("Its MiniHUD sizes were for another shape than the one shown, so they are left out.")
         inflatedBlocks != null && MiniHudShapes.installed ->
             Component.literal("Its MiniHUD sizes are larger than the shape shown: about ${MiniHudGeometry.aboutBlocks(inflatedBlocks)} blocks of it.")
         else -> sharedMessage(template)
@@ -115,7 +119,11 @@ class ShapeEditScreen private constructor(
     private var lengthBox: EditBox? = null
     private lateinit var messageWidget: MultiLineTextWidget
 
+    /** How tall each row is, here ([rowHeight]). */
+    private var row = 20
+
     override fun init() {
+        row = rowHeight(height)
         val left = width / 2 - WIDTH / 2
         val third = (WIDTH - GAP * 2) / 3
         var y = maxOf(4, (height - 296) / 2)
@@ -125,20 +133,20 @@ class ShapeEditScreen private constructor(
 
         label(left, y, LABEL, "Label")
         labelBox = field(left + LABEL, y, WIDTH - LABEL, label, "optional, e.g. AFK spot", 64)
-        y += ROW + GAP
+        y += row + GAP
 
         addRenderableWidget(
             CycleButton.builder<Shape.Type>({ Component.literal(it.title) }, type)
                 .withValues(Shape.Type.entries)
-                .create(left, y, third, ROW, Component.literal("Shape")) { _, value -> keepEdits(); type = value; rebuildWidgets() }
+                .create(left, y, third, row, Component.literal("Shape")) { _, value -> keepEdits(); type = value; rebuildWidgets() }
         )
-        addRenderableWidget(Widgets.colourButton(left + third + GAP, y, third, "Colour", colour) { colour = it })
+        addRenderableWidget(Widgets.colourButton(left + third + GAP, y, third, "Colour", colour, height = row) { colour = it })
         addRenderableWidget(
             CycleButton.onOffBuilder(fill)
-                .create(left + (third + GAP) * 2, y, third, ROW, Component.literal("Fill")) { _, on -> fill = on }
+                .create(left + (third + GAP) * 2, y, third, row, Component.literal("Fill")) { _, on -> fill = on }
                 .also { it.setTooltip(Tooltip.create(Component.literal("Shade the inside as well as drawing the outline. How strongly is in the settings."))) }
         )
-        y += ROW + GAP
+        y += row + GAP
 
         val positionName = if (type == Shape.Type.RECTANGLE && anchor == Shape.Anchor.CORNER) "Corner" else "Centre"
         val boxWidth = 60
@@ -149,11 +157,11 @@ class ShapeEditScreen private constructor(
         val hereLeft = left + LABEL + boxWidth * 2 + 18 + GAP
         addRenderableWidget(
             Button.builder(Component.literal("Where I am")) { useMyPosition() }
-                .bounds(hereLeft, y, left + WIDTH - hereLeft, ROW)
+                .bounds(hereLeft, y, left + WIDTH - hereLeft, row)
                 .tooltip(Tooltip.create(Component.literal("Use the block you are standing on.")))
                 .build()
         )
-        y += ROW + GAP
+        y += row + GAP
 
         val waypoints = waypoints()
         if (waypoints.isNotEmpty()) {
@@ -161,10 +169,10 @@ class ShapeEditScreen private constructor(
                 CycleButton.builder<Int>({ i -> Component.literal(if (i < 0) "Pick a waypoint…" else waypoints[i].first) }, -1)
                     .withValues(listOf(-1) + waypoints.indices)
                     .displayOnlyValue()
-                    .create(left, y, WIDTH, ROW, Component.literal("Waypoint")) { _, i -> if (i >= 0) useWaypoint(waypoints[i]) }
+                    .create(left, y, WIDTH, row, Component.literal("Waypoint")) { _, i -> if (i >= 0) useWaypoint(waypoints[i]) }
                     .also { it.setTooltip(Tooltip.create(Component.literal("Centre the shape on one of your waypoints on this map, including ones saved from BlueMap by Sky's Map Exposer."))) }
             )
-            y += ROW + GAP
+            y += row + GAP
         }
 
         radiusBox = null
@@ -189,23 +197,23 @@ class ShapeEditScreen private constructor(
                 label(left + LABEL + boxWidth + 6, y, 60, "Length (Z)")
                 lengthBox = field(left + LABEL + boxWidth + 66, y, boxWidth, lengthText, "blocks", 10)
                 if (type == Shape.Type.RECTANGLE) {
-                    y += ROW + GAP
+                    y += row + GAP
                     addRenderableWidget(
                         CycleButton.builder<Shape.Anchor>({ Component.literal(it.title) }, anchor)
                             .withValues(Shape.Anchor.entries)
-                            .create(left, y, WIDTH, ROW, Component.literal("X and Z are the")) { _, value -> keepEdits(); anchor = value; rebuildWidgets() }
+                            .create(left, y, WIDTH, row, Component.literal("X and Z are the")) { _, value -> keepEdits(); anchor = value; rebuildWidgets() }
                             .also { it.setTooltip(Tooltip.create(Component.literal("Centre: the rectangle is centred on X, Z. North-west corner: it starts at X, Z and goes east and south, for lining up with block or chunk edges."))) }
                     )
                 }
             }
         }
-        y += ROW + GAP
+        y += row + GAP
 
         addRenderableWidget(ConfigScreen.Slider(left, y, WIDTH, Thickness.toSlider(lineWidth), { "Thickness: ${Thickness.format(Thickness.of(it))}" },
-            "How thick this shape's outline is drawn, whatever the zoom. The Thickness scale in the settings makes every shape thicker or thinner at once.") {
+            "How thick this shape's outline is drawn, whatever the zoom. The Thickness scale in the settings makes every shape thicker or thinner at once.", row) {
             lineWidth = Thickness.of(it)
         })
-        y += ROW + GAP
+        y += row + GAP
 
         // Presets are for shaping a new one; editing an existing shape keeps the screen shorter.
         val presets = Config.presets
@@ -214,12 +222,12 @@ class ShapeEditScreen private constructor(
             presets.forEachIndexed { i, preset ->
                 addRenderableWidget(
                     Button.builder(Component.literal("${preset.name} ${Shape.number(preset.radius)}")) { usePreset(preset) }
-                        .bounds(left + (each + GAP) * i, y, each, ROW)
+                        .bounds(left + (each + GAP) * i, y, each, row)
                         .tooltip(Tooltip.create(Component.literal("A ${Colours.name(preset.colour).lowercase()} circle of radius ${Shape.number(preset.radius)}. Change presets in the settings.")))
                         .build()
                 )
             }
-            y += ROW + GAP
+            y += row + GAP
         }
 
         // Where a new shape goes: here, or MiniHUD, which draws it in the world too.
@@ -234,7 +242,7 @@ class ShapeEditScreen private constructor(
                 CycleButton.builder<Boolean>({ Component.literal(if (it) "Make it in MiniHUD" else "Make it in Sky's Map Shapes") }, inMiniHud)
                     .withValues(listOf(false, true))
                     .displayOnlyValue()
-                    .create(left, y, whereWidth, ROW, Component.literal("Where")) { _, value ->
+                    .create(left, y, whereWidth, row, Component.literal("Where")) { _, value ->
                         keepEdits()
                         inMiniHud = value
                         // A shared shape says how big it really is in MiniHUD whenever it is going there.
@@ -268,7 +276,7 @@ class ShapeEditScreen private constructor(
                 addRenderableWidget(
                     CycleButton.builder<MiniHudGeometry.Form>({ Component.literal(MiniHudGeometry.formName(type, it)) }, current)
                         .withValues(forms)
-                        .create(left + whereWidth + GAP, y, WIDTH - whereWidth - GAP, ROW, Component.literal("As")) { button, value ->
+                        .create(left + whereWidth + GAP, y, WIDTH - whereWidth - GAP, row, Component.literal("As")) { button, value ->
                             form = value
                             button.setTooltip(tip(value))
                         }
@@ -278,7 +286,7 @@ class ShapeEditScreen private constructor(
                         }
                 )
             }
-            y += ROW + GAP
+            y += row + GAP
         }
 
         messageWidget = MultiLineTextWidget(left, y + 2, message, font).setMaxWidth(WIDTH).setMaxRows(2)
@@ -291,7 +299,7 @@ class ShapeEditScreen private constructor(
             val shareWidth = if (toMiniHud) (WIDTH - GAP) / 2 else WIDTH
             addRenderableWidget(
                 Button.builder(Component.literal("Share in chat…")) { MapMenus.confirmShare(this, existing) }
-                    .bounds(left, y, shareWidth, ROW)
+                    .bounds(left, y, shareWidth, row)
                     .tooltip(Tooltip.create(Component.literal("Send this shape to everyone in chat. Anyone with this mod can click to add it to their own map.")))
                     .build()
             )
@@ -301,7 +309,7 @@ class ShapeEditScreen private constructor(
                 addRenderableWidget(
                     // Back to the map or list, not here: the shape is gone from this mod once moved.
                     Button.builder(Component.literal("Move into MiniHUD…")) { MapMenus.confirmMoveToMiniHud(parent, existing) }
-                        .bounds(left + shareWidth + GAP, y, WIDTH - shareWidth - GAP, ROW)
+                        .bounds(left + shareWidth + GAP, y, WIDTH - shareWidth - GAP, row)
                         .tooltip(Tooltip.create(Component.literal(
                             "Turn this into a MiniHUD shape, shown in the world as well as on the map instead of here. " +
                                 "It is put at ${if (Dimensions.ofPlayer() == existing.dimension) "your feet" else "height ${MapMenus.miniHudY(existing)}"}, " +
@@ -312,7 +320,7 @@ class ShapeEditScreen private constructor(
                         .also { it.active = why == null }
                 )
             }
-            y += ROW + GAP
+            y += row + GAP
         }
 
         // Keep, undo, and the one that throws it away, always in the same places.
@@ -321,12 +329,12 @@ class ShapeEditScreen private constructor(
             if (existing != null) Button.builder(Component.literal("Delete…")) { MapMenus.confirmDelete(parent, existing) } else null
         if (extra == null) {
             val half = (WIDTH - GAP) / 2
-            addRenderableWidget(keep.bounds(left, y, half, ROW).build())
-            addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + half + GAP, y, WIDTH - half - GAP, ROW).build())
+            addRenderableWidget(keep.bounds(left, y, half, row).build())
+            addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + half + GAP, y, WIDTH - half - GAP, row).build())
         } else {
-            addRenderableWidget(keep.bounds(left, y, third, ROW).build())
-            addRenderableWidget(extra.bounds(left + third + GAP, y, third, ROW).build())
-            addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + (third + GAP) * 2, y, third, ROW).build())
+            addRenderableWidget(keep.bounds(left, y, third, row).build())
+            addRenderableWidget(extra.bounds(left + third + GAP, y, third, row).build())
+            addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + (third + GAP) * 2, y, third, row).build())
         }
     }
 
@@ -421,17 +429,18 @@ class ShapeEditScreen private constructor(
     }
 
     private fun label(x: Int, y: Int, width: Int, text: String) {
-        addRenderableWidget(StringWidget(x, y + 6, width, font.lineHeight, Component.literal(text), font))
+        addRenderableWidget(StringWidget(x, y + (row - 8) / 2, width, font.lineHeight, Component.literal(text), font))
     }
 
     private fun field(x: Int, y: Int, width: Int, value: String, hint: String, maxLength: Int): EditBox =
-        addRenderableWidget(Widgets.field(font, x, y, width, value, hint, maxLength))
+        addRenderableWidget(Widgets.field(font, x, y, width, value, hint, maxLength, row))
 
     companion object {
         /** A shape someone shared in chat, to look at before it is kept. */
         fun forShared(parent: Screen?, shared: ShapeShare.Shared) = ShapeEditScreen(
             parent, null, shared.shape.dimension, shared.shape.x, shared.shape.z, shared.shape.label,
-            shared.shape, shared.miniHudType, shared.y, shared.miniHudSizes,
+            shared.shape, shared.miniHudType, shared.y, ShapeShare.honestSizes(shared),
+            sizesDropped = shared.miniHudSizes != null && ShapeShare.honestSizes(shared) == null,
         )
 
         fun forNew(parent: Screen?, dimension: String, x: Int, z: Int, label: String, y: Int? = null) =
@@ -441,8 +450,23 @@ class ShapeEditScreen private constructor(
             ShapeEditScreen(parent, shape, shape.dimension, shape.x, shape.z, shape.label)
 
         private const val WIDTH = 300
-        private const val ROW = 20
         private const val GAP = 2
+
+        /** The most rows there are: a new or shared rectangle's, with waypoints, presets and MiniHUD, its buttons included. */
+        private const val MOST_ROWS = 10
+
+        /** What the title and the two lines of message take, with the gaps around them and the edges. */
+        private const val REST = 47
+
+        /**
+         * How tall each row is on a screen [height] high: 20 as in vanilla, less where the longest
+         * form would not fit, as at 240 high (a 1440p window at the biggest GUI scale), where Add
+         * and Cancel were below the bottom edge.
+         */
+        internal fun rowHeight(height: Int): Int = ((height - REST) / MOST_ROWS - GAP).coerceIn(12, 20)
+
+        /** Where the longest form ends, from the top of a screen [height] high. */
+        internal fun longest(height: Int): Int = (rowHeight(height) + GAP) * MOST_ROWS + REST
         private const val LABEL = 72
 
         /** How many times its outline's size a shared MiniHUD shape may be before it starts out of MiniHUD. */

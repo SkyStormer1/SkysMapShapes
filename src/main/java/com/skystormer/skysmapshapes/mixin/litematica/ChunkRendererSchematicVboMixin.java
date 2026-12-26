@@ -52,6 +52,31 @@ public abstract class ChunkRendererSchematicVboMixin {
     @Unique
     private LayerRange skysmapshapes$filterLayers;
 
+    /** Whether {@link #skysmapshapes$hideGhostBlockOnSpawnProofing} is in place; null until looked. */
+    @Unique
+    private static Boolean skysmapshapes$filters;
+
+    /**
+     * A box is only walked whole when what your layers hide is left out of it again, by the other
+     * hook. Each is optional: were Litematica to change that one's method, whole schematics would show
+     * outside your layers. So this looks whether the method is as the hook wants it.
+     */
+    @Unique
+    private boolean skysmapshapes$canFilter() {
+        Boolean known = skysmapshapes$filters;
+        if (known == null) {
+            known = false;
+            for (java.lang.reflect.Method method : getClass().getDeclaredMethods()) {
+                if (method.getName().equals("renderBlocksAndOverlay") && method.getReturnType() == void.class
+                        && java.util.Arrays.equals(method.getParameterTypes(), new Class<?>[]{BlockModelRendererSchematic.class, FluidModelRendererSchematic.class,
+                                BlockPos.class, ChunkRenderDataSchematic.class, ChunkMeshDataSchematic.class, ChunkRenderDispatcherBuffers.class,
+                                IBlockOutputSchematic.class, Vec3.class, VisGraph.class})) known = true;
+            }
+            skysmapshapes$filters = known;
+        }
+        return known;
+    }
+
     @Redirect(
             method = REBUILD,
             at = @At(value = "INVOKE", target = "Lfi/dy/masa/malilib/util/position/LayerRange;intersectsBox(IIIIII)Z"),
@@ -59,6 +84,7 @@ public abstract class ChunkRendererSchematicVboMixin {
     )
     private boolean skysmapshapes$buildChunkWithSpots(LayerRange range, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         if (range.intersectsBox(minX, minY, minZ, maxX, maxY, maxZ)) return true;
+        if (!skysmapshapes$canFilter()) return false;
         if (!SpawnProofing.litematicaBoxHasSpot(minX, minY, minZ, maxX, maxY, maxZ)) return false;
         SpawnProofing.layerBypassUsed("schematic chunks built");
         return true;
@@ -71,7 +97,7 @@ public abstract class ChunkRendererSchematicVboMixin {
     )
     private IntBoundingBox skysmapshapes$walkBoxWithSpots(LayerRange range, IntBoundingBox box) {
         IntBoundingBox clamped = range.getClampedRenderBoundingBox(box);
-        if (!box.equals(clamped) && SpawnProofing.litematicaBoxHasSpot(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+        if (!box.equals(clamped) && skysmapshapes$canFilter() && SpawnProofing.litematicaBoxHasSpot(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
             skysmapshapes$filterLayers = range;
             return box;
         }

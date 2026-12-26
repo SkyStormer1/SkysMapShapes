@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "com.skystormer.skysmapshapes.mixin.xaero",
+  "plugin": "com.skystormer.skysmapshapes.plugin.XaeroMixinPlugin",
+  "compatibilityLevel": "JAVA_${java_version}",
+  "client": [
+    "GuiMapMixin",
+    "WaypointReaderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

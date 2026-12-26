@@ -31,6 +31,7 @@
   },
   "mixins": [
     "skysmapshapes.mixins.json",
+    "skysmapshapes.xaero.mixins.json",
     "skysmapshapes.minimap.mixins.json",
     "skysmapshapes.minihud.mixins.json",
     "skysmapshapes.litematica.mixins.json"
@@ -39,7 +40,7 @@
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
     "fabric-language-kotlin": ">=${fabric_kotlin_version}",
-    "xaeroworldmap": ">=1.44.0",
+    "xaeroworldmap": ">=1.47.0",
     "minecraft": "${minecraft_version}",
     "java": ">=${java_version}"
   },

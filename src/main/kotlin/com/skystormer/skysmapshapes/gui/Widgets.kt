@@ -14,8 +14,8 @@ internal object Widgets {
     private const val ROW = 20
 
     /** A text box holding [value], with [hint] shown greyed while it is empty. */
-    fun field(font: Font, x: Int, y: Int, width: Int, value: String, hint: String, maxLength: Int): EditBox {
-        val box = EditBox(font, x, y, width, ROW, Component.literal(hint))
+    fun field(font: Font, x: Int, y: Int, width: Int, value: String, hint: String, maxLength: Int, height: Int = ROW): EditBox {
+        val box = EditBox(font, x, y, width, height, Component.literal(hint))
         box.setMaxLength(maxLength)
         box.setValue(value)
         box.setHint(Component.literal(hint))
@@ -27,12 +27,12 @@ internal object Widgets {
      * [colour]. A colour set by hand in a file is kept as a choice of its own. [label] goes before
      * the colour's name unless [nameOnly].
      */
-    fun colourButton(x: Int, y: Int, width: Int, label: String, colour: Int, nameOnly: Boolean = false, onChange: (Int) -> Unit): CycleButton<Int> {
+    fun colourButton(x: Int, y: Int, width: Int, label: String, colour: Int, nameOnly: Boolean = false, height: Int = ROW, onChange: (Int) -> Unit): CycleButton<Int> {
         val choices = Colours.entries.map { it.argb }.let { if (colour in it) it else listOf(colour) + it }
         val builder = CycleButton.builder<Int>({ Component.literal(Colours.name(it)).withStyle { s -> s.withColor(it and 0xFFFFFF) } }, colour)
             .withValues(choices)
         if (nameOnly) builder.displayOnlyValue()
-        return builder.create(x, y, width, ROW, Component.literal(label)) { _, value -> onChange(value) }
+        return builder.create(x, y, width, height, Component.literal(label)) { _, value -> onChange(value) }
     }
 }
 

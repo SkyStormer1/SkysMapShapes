@@ -2,6 +2,7 @@ package com.skystormer.skysmapshapes
 
 import com.google.gson.JsonObject
 import java.util.UUID
+import kotlin.math.floor
 
 /**
  * What both shape editors do with the shape they have built: the add window on the map
@@ -36,14 +37,17 @@ internal class ShapeDraft {
      */
     fun save(shape: Shape, existing: Shape?, miniHud: InMiniHud?, button: String): String? {
         // It may have been deleted or moved into MiniHUD while the editor stayed open.
-        if (existing != null && ShapeStore.byId(existing.id) == null) return "${existing.name} is not on your map any more."
+        val stored = existing?.let { ShapeStore.byId(it.id) ?: return "${it.name} is not on your map any more." }
         // A place far past the world border would be thrown away, with the whole file, on the next join.
         if (!shape.isValid()) return "That size or place is beyond any world."
-        if (existing != null) {
-            ShapeStore.put(shape.copy(id = existing.id, visible = existing.visible))
+        if (stored != null) {
+            // Hidden or shown from the panel while the editor was open: that stands.
+            ShapeStore.put(shape.copy(id = stored.id, visible = stored.visible, world = stored.world))
             return null
         }
-        val made = shape.copy(id = UUID.randomUUID().toString())
+        // MiniHUD's own are not kept by world.
+        if (miniHud == null) Worlds.whyNotYet(shape.dimension)?.let { return it }
+        val made = shape.copy(id = UUID.randomUUID().toString(), world = Worlds.of(shape.dimension))
         if (miniHud == null) {
             ShapeStore.put(made)
             return null
@@ -56,11 +60,29 @@ internal class ShapeDraft {
                 warned = asked
                 "${result.warning} Press $button again to make it anyway."
             }
-            MiniHudShapes.CreateResult.Made -> null
+            is MiniHudShapes.CreateResult.Made -> null
         }
     }
 
     companion object {
+        /**
+         * [shape], a rectangle or an ellipse, between these edges. A rectangle starting on block
+         * edges keeps them exactly; any other shape is centred on the middle of a block, so it can
+         * come out up to half a block from what was asked for: its [Shape.bounds] say where.
+         */
+        fun between(shape: Shape, minX: Double, minZ: Double, maxX: Double, maxZ: Double): Shape {
+            val sized = shape.copy(width = maxX - minX, length = maxZ - minZ)
+            return if (shape.type == Shape.Type.RECTANGLE && minX == floor(minX) && minZ == floor(minZ))
+                sized.copy(x = minX.toInt(), z = minZ.toInt(), anchor = Shape.Anchor.CORNER)
+            else sized.copy(x = floor((minX + maxX) / 2).toInt(), z = floor((minZ + maxZ) / 2).toInt(), anchor = Shape.Anchor.CENTRE)
+        }
+
+        /**
+         * A typed place in blocks, or null if it is not a number. `NaN` reads as one, and rounding
+         * it to a block crashes.
+         */
+        fun place(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+
         /** Whether [size] in blocks can be typed: more than 0, and no more than [Shape.MAX_TYPED_SIZE]. */
         fun fits(size: Double) = size > 0 && size <= Shape.MAX_TYPED_SIZE
 

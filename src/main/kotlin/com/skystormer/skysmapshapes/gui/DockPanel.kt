@@ -98,6 +98,8 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     private var cornerScale = 1f
     private var wantFront = false
     private var thumbGrab = 0.0
+    /** How many rows the panel was given when the drag began. */
+    private var startRows = 1
 
     /** The panel's unscaled width and height, as last laid out. */
     protected var baseWidth = 0
@@ -246,6 +248,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         r["x"] = x; r["y"] = y; r["w"] = width; r["h"] = height
         r["natural"] = naturalWidth()
         r["fixed"] = fixedHeight()
+        r["items"] = itemCount()
         afterLayout()
     }
 
@@ -318,25 +321,29 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         graphics.fill(x, y, x + width, y + height, background)
         val pose = graphics.pose()
         pose.pushMatrix()
-        pose.translate(x.toFloat(), y.toFloat())
-        pose.scale(scale, scale)
-        drawLocal(graphics, lx, ly, mouseX, mouseY, idle, partialTick)
-        if (open) {
-            val lit = 0xC0FFFFFF.toInt()
-            val rowsLit = (idle && zone == Zone.ROWS) || drag == Drag.ROWS
-            if (!fixedRows) graphics.fill(baseWidth / 2 - 8, baseHeight - GRIP + 1, baseWidth / 2 + 8, baseHeight - GRIP + 2, if (rowsLit) lit else 0x50FFFFFF)
-            if (scrolls()) {
-                val thumbLit = (idle && zone == Zone.SCROLL) || drag == Drag.SCROLL
-                graphics.fill(trackLeft, listTop, trackLeft + BAR, listTop + trackHeight, 0x40FFFFFF)
-                graphics.fill(trackLeft, thumbTop(), trackLeft + BAR, thumbTop() + thumbHeight(), if (thumbLit) 0xFFFFFFFF.toInt() else 0xC0FFFFFF.toInt())
+        try {
+            pose.translate(x.toFloat(), y.toFloat())
+            pose.scale(scale, scale)
+            drawLocal(graphics, lx, ly, mouseX, mouseY, idle, partialTick)
+            if (open) {
+                val lit = 0xC0FFFFFF.toInt()
+                val rowsLit = (idle && zone == Zone.ROWS) || drag == Drag.ROWS
+                if (!fixedRows) graphics.fill(baseWidth / 2 - 8, baseHeight - GRIP + 1, baseWidth / 2 + 8, baseHeight - GRIP + 2, if (rowsLit) lit else 0x50FFFFFF)
+                if (scrolls()) {
+                    val thumbLit = (idle && zone == Zone.SCROLL) || drag == Drag.SCROLL
+                    graphics.fill(trackLeft, listTop, trackLeft + BAR, listTop + trackHeight, 0x40FFFFFF)
+                    graphics.fill(trackLeft, thumbTop(), trackLeft + BAR, thumbTop() + thumbHeight(), if (thumbLit) 0xFFFFFFFF.toInt() else 0xC0FFFFFF.toInt())
+                }
+                if ((idle && zone == Zone.WIDTH) || drag == Drag.WIDTH) graphics.fill(baseWidth - 1, ROW, baseWidth, baseHeight - CORNER, lit)
+                val cornerColour = if ((idle && zone == Zone.CORNER) || drag == Drag.CORNER) 0xFFFFFFFF.toInt() else 0x70FFFFFF
+                graphics.fill(baseWidth - 2, baseHeight - 2, baseWidth - 1, baseHeight - 1, cornerColour)
+                graphics.fill(baseWidth - 4, baseHeight - 2, baseWidth - 3, baseHeight - 1, cornerColour)
+                graphics.fill(baseWidth - 2, baseHeight - 4, baseWidth - 1, baseHeight - 3, cornerColour)
             }
-            if ((idle && zone == Zone.WIDTH) || drag == Drag.WIDTH) graphics.fill(baseWidth - 1, ROW, baseWidth, baseHeight - CORNER, lit)
-            val cornerColour = if ((idle && zone == Zone.CORNER) || drag == Drag.CORNER) 0xFFFFFFFF.toInt() else 0x70FFFFFF
-            graphics.fill(baseWidth - 2, baseHeight - 2, baseWidth - 1, baseHeight - 1, cornerColour)
-            graphics.fill(baseWidth - 4, baseHeight - 2, baseWidth - 3, baseHeight - 1, cornerColour)
-            graphics.fill(baseWidth - 2, baseHeight - 4, baseWidth - 1, baseHeight - 3, cornerColour)
+        } finally {
+            // Also when it fails: whatever is drawn after it would be moved and scaled too.
+            pose.popMatrix()
         }
-        pose.popMatrix()
 
         // Where it will dock if let go.
         snapTo?.let { onto ->
@@ -394,6 +401,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         startX = event.x()
         startY = event.y()
         moved = false
+        startRows = record.int("rows")
     }
 
     /** In front of the other panels, as if just clicked. */
@@ -434,7 +442,11 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
                 snapTo = findSnap(r.int("left"), r.int("top"))
             }
             Drag.SCROLL -> scrollTo(localY(my))
-            Drag.ROWS -> r["rows"] = floor(((my - y) / scale - listTop) / ROW).toInt().coerceIn(1, maxOf(1, minOf(itemCount(), MAX_ROWS)))
+            Drag.ROWS -> {
+                val at = floor(((my - y) / scale - listTop) / ROW).toInt()
+                // Below the last line of a short list, only more rows than it had: those it has no lines for are kept.
+                r["rows"] = (if (at >= itemCount()) maxOf(at, startRows) else at).coerceIn(1, MAX_ROWS)
+            }
             Drag.WIDTH -> {
                 val stack = stack()
                 val natural = sharedNatural(stack)
@@ -500,7 +512,10 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         val stack = stack()
         var size = snapScale(onto.float("scale"))
         var extra = onto.int("extra")
-        val rows = stack.map { it.int("rows") }.toIntArray()
+        // As many as each has lines for: a short list keeps the rows it was given for when it is long
+        // again. A panel of an older version does not say how many it has.
+        val wanted = stack.map { panel -> minOf(panel.int("rows"), maxOf(1, panel["items"] as? Int ?: panel.int("rows"))) }
+        val rows = wanted.toIntArray()
         val opens = stack.map { if (it === r) open else it.bool("open") }
         val fixed = stack.map { if (it === r) fixedHeight() else it.int("fixed") }
         val natural = sharedNatural(stack)
@@ -521,7 +536,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         stack.forEachIndexed { i, panel ->
             panel["scale"] = size
             panel["extra"] = extra
-            panel["rows"] = rows[i]
+            if (rows[i] < wanted[i]) panel["rows"] = rows[i]
         }
         val top = stack[0]
         top["left"] = minOf(top.int("x"), (screen.width - stackWidth()).toInt()).coerceAtLeast(0)

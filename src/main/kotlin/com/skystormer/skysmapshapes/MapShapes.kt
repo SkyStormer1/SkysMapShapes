@@ -47,6 +47,9 @@ object MapShapes {
         return shapes
     }
 
+    /** Lets go of the lists on leaving a world: they hold MiniHUD's own shape objects. */
+    fun clear() = made.clear()
+
     /** Every shape known for this server, hidden ones too. */
     fun all(): List<MapShape> {
         MiniHudShapes.wantAllDimensions()

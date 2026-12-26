@@ -127,10 +127,7 @@ object MapMenus {
         if (shape !is Shape) return
         options.add(option("Edit…", options.size, target) { parent -> edit(parent, shape) })
         if (shape.visible) {
-            options.add(option("Hide", options.size, target) { _ ->
-                ShapeStore.setVisible(shape, false)
-                say("Hid ${shape.name}. Show it again from the Shapes panel or list.")
-            })
+            options.add(option("Hide", options.size, target) { _ -> hide(shape) })
         } else {
             options.add(option("Show", options.size, target) { _ ->
                 ShapeStore.setVisible(shape, true)
@@ -150,6 +147,12 @@ object MapMenus {
             ) { parent -> confirmMoveToMiniHud(parent, shape) }.setActive(why == null))
         }
         options.add(option("Delete…", options.size, target) { parent -> confirmDelete(parent, shape) })
+    }
+
+    /** Takes one of this mod's shapes off the map for now. */
+    fun hide(shape: Shape) {
+        ShapeStore.setVisible(shape, false)
+        say("Hid ${shape.name}. Show it again from the Shapes panel or list.")
     }
 
     /**
@@ -194,11 +197,12 @@ object MapMenus {
     }
 
     /**
-     * A new shape at block ([x], [z]), at height [y] when it is known (a waypoint's): on the world map, in the window beside the Shapes panel with
-     * the shape drawn live; anywhere else, on the full add screen.
+     * A new shape at block ([x], [z]), at height [y] when it is known (a waypoint's): on the world
+     * map, in the window beside the Shapes panel with the shape drawn live; anywhere else, or for
+     * another dimension than the map shows, on the full add screen.
      */
     fun add(parent: Screen?, dimension: String, x: Int, z: Int, label: String, y: Int? = null) {
-        if (parent != null && ShapesClient.isWorldMap(parent)) AddShapeWindow.openNew(parent, dimension, x, z, label, y)
+        if (parent != null && ShapesClient.isWorldMap(parent) && Dimensions.ofMap() == dimension) AddShapeWindow.openNew(parent, dimension, x, z, label, y)
         else open(ShapeEditScreen.forNew(parent, dimension, x, z, label, y))
     }
 
@@ -208,7 +212,6 @@ object MapMenus {
         if (parent != null && ShapesClient.isWorldMap(parent) && Dimensions.ofMap() == current.dimension) AddShapeWindow.openExisting(parent, current)
         else open(ShapeEditScreen.forExisting(parent, current))
     }
-
 
     /** Asks who to share with first: everyone, or one player privately. */
     fun confirmShare(parent: Screen?, shape: MapShape) {
@@ -247,13 +250,15 @@ object MapMenus {
             // Checked again here: the screen it was started from may have been left open.
             if (ShapeStore.byId(shape.id) != null) {
                 // Only taken off this map once MiniHUD has it, at its full size.
-                val failed = MiniHudShapes.create(shape, y, form = form)
-                if (failed == null) {
-                    ShapeStore.remove(shape.id)
+                val made = MiniHudShapes.create(shape, y, form = form)
+                if (made is MiniHudShapes.CreateResult.Made) {
+                    // Where you are, MiniHUD only holds it in memory until you leave the dimension.
+                    if (made.mark == null) ShapeStore.remove(shape.id)
+                    else ShapeStore.movedIntoMiniHud(shape, made.mark, holds = Dimensions.ofPlayer() == shape.dimension)
                     say("${shape.name} is now a MiniHUD ${MiniHudGeometry.formName(shape.type, form).lowercase()}" +
                         if (Dimensions.ofPlayer() == shape.dimension) "" else ", there when you next go to the ${Dimensions.name(shape.dimension)}")
-                } else {
-                    say(failed)
+                } else if (made is MiniHudShapes.CreateResult.Refused) {
+                    say(made.why)
                 }
             }
             open(parent)
@@ -269,7 +274,8 @@ object MapMenus {
             { yes ->
                 if (yes) {
                     if (MiniHudShapes.delete(shape)) {
-                        ShapeStore.forgetMiniHud(shape.id)
+                        // Another just like it, in the same place, has the same notes.
+                        if (MiniHudShapes.all.none { it.id == shape.id }) ShapeStore.forgetMiniHud(shape.id)
                         say("Deleted ${shape.name} from MiniHUD and the map")
                     } else {
                         say("MiniHUD would not delete ${shape.name}; the log says why.")

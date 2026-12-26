@@ -9,6 +9,7 @@ import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -47,8 +48,9 @@ object ShapesClient : ClientModInitializer {
         // Action-bar text comes through here too ([overlay]); a shape there is not turned into a chat line.
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay -> overlay || ShapeShare.onChat(message.string) }
 
-        // `fix <check>` is spawn proofing's [Fix it]; any other word is a shared shape's code. Brigadier
-        // tries a matching literal before the argument, and no code is ever the word "fix".
+        // `fix <check>` is spawn proofing's [Fix it], `move-here <code>` takes up an offer to move the shapes to this world; any
+        // other word is a shared shape's code. Brigadier tries a matching literal before the argument,
+        // and no code is ever one of those words.
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             dispatcher.register(
                 ClientCommands.literal(ShapeShare.COMMAND)
@@ -56,6 +58,14 @@ object ShapesClient : ClientModInitializer {
                         ClientCommands.literal(SpawnProofSetup.FIX).then(
                             ClientCommands.argument("check", StringArgumentType.word()).executes { context ->
                                 SpawnProofSetup.fixFromCommand(StringArgumentType.getString(context, "check"))
+                                1
+                            }
+                        )
+                    )
+                    .then(
+                        ClientCommands.literal(ShapeStore.MOVE).then(
+                            ClientCommands.argument("offer", StringArgumentType.word()).executes { context ->
+                                ShapeStore.moveAllHere(StringArgumentType.getString(context, "offer"))
                                 1
                             }
                         )
@@ -69,18 +79,18 @@ object ShapesClient : ClientModInitializer {
             )
         }
 
-        ClientPlayConnectionEvents.JOIN.register { _, _, client -> client.execute { ShapeStore.open(client) } }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+        // Left first: a server can pass you on to another without a disconnect, and the clean-up queued
+        // for a disconnect is thrown away when the game empties its queue before getting to it.
+        ClientPlayConnectionEvents.JOIN.register { _, _, client ->
             client.execute {
-                ShapeStore.pruneHidden(MiniHudShapes.idsForPruning())
-                ShapeStore.close()
-                MiniHudShapes.clear()
-                ShapeShare.clear()
-                ShapeHover.clear()
-                SpawnProofing.reset()
-                SpawnProofSetup.reset()
+                leave()
+                ShapeStore.open(client)
+                MiniHudShapes.joined()
+                Config.sayTrouble()
             }
         }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, client -> client.execute { leave() } }
+        ClientLifecycleEvents.CLIENT_STOPPING.register { ShapeStore.stop() }
 
         // The Shapes panel on Xaero's world map, which docks with Sky's Map Exposer's bar and Sky's
         // Structure Map's legend.
@@ -125,6 +135,9 @@ object ShapesClient : ClientModInitializer {
                     true
                 }
             }
+            Worlds.tick(client)
+            ShapeStore.tick()
+            if (Config.enabled && client.player != null) ShapeStore.offerMove()
             MiniHudShapes.tick(client)
             LightLevels.tick()
             SpawnProofing.tick()
@@ -137,6 +150,17 @@ object ShapesClient : ClientModInitializer {
                 if (client.gui.screen() == null) client.gui.setScreen(ShapeListScreen(null))
             }
         }
+    }
+
+    /** Lets go of everything kept for the world you were in. */
+    private fun leave() {
+        ShapeStore.close()
+        MiniHudShapes.clear()
+        MapShapes.clear()
+        ShapeShare.clear()
+        ShapeHover.clear()
+        SpawnProofing.reset()
+        SpawnProofSetup.reset()
     }
 
     /** Whether [screen] is Xaero's world map. Told by class name, so nothing of Xaero's is loaded to ask. */

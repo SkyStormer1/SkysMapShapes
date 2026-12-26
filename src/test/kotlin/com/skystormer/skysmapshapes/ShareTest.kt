@@ -205,6 +205,60 @@ class ShareTest {
         assertNotNull(MiniHudGeometry.lagWarning(big))
     }
 
+    /** The sizes are never shown, so they must make what is: not a box somewhere else, or of another size. */
+    @Test
+    fun hiddenSizesThatMakeAnotherShapeAreLeftOut() {
+        fun got(extras: String) = ShapeShare.readLine("Map shape Trap: rectangle 10x10 at -100 -100 (Overworld) · red · MiniHUD $extras")!!.second
+        assertNotNull(ShapeShare.honestSizes(got("box y 64 corner1=-105,60,-105 corner2=-95,70,-95")))
+        assertNull(ShapeShare.honestSizes(got("box y 64 corner1=-105,60,-105 corner2=900,70,900")), "another size")
+        assertNull(ShapeShare.honestSizes(got("box y 64 corner1=5000,60,5000 corner2=5010,70,5010")), "another place")
+        assertNull(ShapeShare.honestSizes(got("box y 64 radius=10")), "not a box at all")
+        // Any real one goes through, whichever way it lies and wherever its middle is in a block.
+        for (text in listOf(
+            """{"type":"circle","center":[-10.25,70.0,-19.75],"radius":40.0,"height":33,"main_axis":"NORTH"}""",
+            """{"type":"despawn_sphere","center":[-10.0,70.0,-19.99],"radius":40.0,"margin":1.5}""",
+            """{"type":"cone","origin_x":-10,"origin_y":60,"origin_z":-19,"bottom_radius":40,"top_radius":3,"height":32,"direction":"west"}""",
+            """{"type":"octagon_pyramid","origin_x":-10.5,"origin_y":60,"origin_z":-19.5,"bottom_radius":40,"top_radius":3,"height":32,"direction":"up"}""",
+            """{"type":"ellipsoid_spawn","center":[-10.5,70.0,19.5],"radius":40.0,"radius_y":5.0,"radius_z":12.5}""",
+            """{"type":"box","corner1":[-7.0,54.0,-27.0],"corner2":[18.0,86.0,-11.0]}""",
+        )) {
+            val sent = MiniHudShapes.parse(JsonParser.parseString(text).asJsonObject, "minecraft:overworld")!!
+            assertNotNull(ShapeShare.honestSizes(ShapeShare.readLine(ShapeShare.message(sent))!!.second), text)
+        }
+    }
+
+    @Test
+    fun aClippedSphereIsSharedWithWhatIsTrimmedOffIt() {
+        val json = JsonParser.parseString("""{"type":"clipped_spawn_sphere_y","center":[0.5,64.0,0.5],"radius":24.0,"top_trim":5.0,"bottom_trim":7.5}""").asJsonObject
+        val got = readBack(MiniHudShapes.parse(json, "minecraft:overworld")!!)
+        assertEquals(5.0, got.miniHudSizes!!.get("top_trim").asDouble)
+        assertEquals(7.5, got.miniHudSizes.get("bottom_trim").asDouble)
+    }
+
+    /** `tell <player>` is part of what a server counts, so the sizes have less room than in public. */
+    @Test
+    fun aPrivateMessageLeavesRoomForTheCommand() {
+        val json = JsonParser.parseString("""{"type":"circle","display_name":"${"n".repeat(64)}","center":[-10.5,70.0,-19.5],"radius":40.0,"height":32,"main_axis":"UP","max_radius":1000}""").asJsonObject
+        val shape = MiniHudShapes.parse(json, "minecraft:overworld")!!
+        val room = ShapeShare.message(shape).length
+        assertTrue(ShapeShare.fitsWhole(shape, room))
+        assertFalse(ShapeShare.fitsWhole(shape, room - 1))
+        assertFalse("height" in ShapeShare.message(shape, room - 1), "the sizes go, not the message")
+        assertEquals(256, "tell Steve ".length + ShapeShare.roomFor("Steve"))
+    }
+
+    /** What fits in a line of chat can be added from it, however long its code gets. */
+    @Test
+    fun theLongestLineCanStillBeAdded() {
+        val json = JsonParser.parseString("""{"type":"octagon_pyramid","display_name":"${"\u4e16".repeat(60)}","origin_x":-10000.5,"origin_y":60.0,"origin_z":-19000.5,
+            "bottom_radius":40.0,"top_radius":3.0,"height":32,"direction":"up"}""").asJsonObject
+        val line = ShapeShare.message(MiniHudShapes.parse(json, "minecraft:the_nether")!!)
+        assertTrue(line.length <= 256)
+        val got = ShapeShare.readLine(line)!!.second
+        assertNotNull(got.miniHudSizes)
+        assertEquals(got.shape, ShapeShare.decode(ShapeShare.encode(got))?.shape?.copy(id = got.shape.id))
+    }
+
     /** The finished JSON is counted the same way as the outline it was made from, so both checks agree. */
     @Test
     fun blocksCountedFromTheJsonMatchTheOutline() {
