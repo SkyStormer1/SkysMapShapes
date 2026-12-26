@@ -36,11 +36,12 @@ internal class ShapeDraft {
      */
     fun save(shape: Shape, existing: Shape?, miniHud: InMiniHud?, button: String): String? {
         // It may have been deleted or moved into MiniHUD while the editor stayed open.
-        if (existing != null && ShapeStore.byId(existing.id) == null) return "${existing.name} is not on your map any more."
+        val stored = existing?.let { ShapeStore.byId(it.id) ?: return "${it.name} is not on your map any more." }
         // A place far past the world border would be thrown away, with the whole file, on the next join.
         if (!shape.isValid()) return "That size or place is beyond any world."
-        if (existing != null) {
-            ShapeStore.put(shape.copy(id = existing.id, visible = existing.visible))
+        if (stored != null) {
+            // Hidden or shown from the panel while the editor was open: that stands.
+            ShapeStore.put(shape.copy(id = stored.id, visible = stored.visible))
             return null
         }
         val made = shape.copy(id = UUID.randomUUID().toString())
@@ -56,7 +57,7 @@ internal class ShapeDraft {
                 warned = asked
                 "${result.warning} Press $button again to make it anyway."
             }
-            MiniHudShapes.CreateResult.Made -> null
+            is MiniHudShapes.CreateResult.Made -> null
         }
     }
 

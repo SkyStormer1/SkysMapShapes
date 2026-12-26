@@ -1,0 +1,53 @@
+package com.skystormer.skysmapshapes
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Reading one of this mod's files, or MiniHUD's, told apart by what went wrong: a file another
+ * program holds for a moment is a perfectly good one, and must never be taken for an empty one and
+ * written over.
+ */
+object JsonFiles {
+
+    sealed interface Reading {
+        object Missing : Reading
+
+        class Read(val json: JsonObject) : Reading
+
+        /** It was opened, but what is in it is not what such a file holds. */
+        class Damaged(val why: Exception) : Reading
+
+        /** It is there and could not be opened: held by another program, say. */
+        class Held(val why: Exception) : Reading
+    }
+
+    fun read(path: Path): Reading {
+        if (!Files.exists(path)) return Reading.Missing
+        val text = try {
+            String(Files.readAllBytes(path), Charsets.UTF_8)
+        } catch (e: IOException) {
+            return Reading.Held(e)
+        }
+        return try {
+            Reading.Read(JsonParser.parseString(text).asJsonObject)
+        } catch (e: Exception) {
+            Reading.Damaged(e)
+        }
+    }
+
+    /** [read], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. */
+    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, wanted: () -> Boolean = { true }): Reading {
+        for (i in 1 until tries) {
+            val reading = read(path)
+            if (reading !is Reading.Held) return reading
+            if (i == 1) Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
+            if (!wanted()) return reading
+            Thread.sleep(wait)
+        }
+        return read(path)
+    }
+}

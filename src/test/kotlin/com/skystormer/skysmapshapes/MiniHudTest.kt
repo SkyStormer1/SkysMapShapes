@@ -185,7 +185,7 @@ class MiniHudTest {
         try {
             assertFalse(here.visible)
             assertFalse(gone.visible)
-            ShapeStore.pruneHidden(setOf(here.id))
+            ShapeStore.pruneHidden(setOf(here.id), setOf("minecraft:the_nether"))
             assertFalse(here.visible) // still hidden
             assertTrue(gone.visible)  // its note was dropped
         } finally {

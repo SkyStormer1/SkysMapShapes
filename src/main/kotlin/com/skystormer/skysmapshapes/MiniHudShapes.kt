@@ -16,7 +16,7 @@ import net.minecraft.client.gui.screens.Screen
  * MiniHUD's shapes, as outlines on the map. Optional: without MiniHUD installed this does nothing.
  *
  * The dimension you are in comes from MiniHUD's live shape list, so a shape added, changed or
- * deleted in MiniHUD shows here within half a second; other dimensions come from the files
+ * deleted in MiniHUD shows here on the next tick; other dimensions come from the files
  * MiniHUD saves for them. MiniHUD's own renderer being switched off makes no difference: its
  * shapes are still shown on the map.
  *
@@ -87,7 +87,17 @@ object MiniHudShapes {
 
     /** Shapes that failed to read, said once each. */
     private val reportedBad = HashSet<String>()
-    private val fileCache = HashMap<Path, Pair<Long, List<MiniHudShape>>>()
+
+    /** What one of MiniHUD's files holds; not [whole] when it, or a shape in it, could not be read, so it cannot say what is gone. */
+    internal class FileShapes(val shapes: List<MiniHudShape>, val whole: Boolean)
+
+    private val fileCache = HashMap<Path, Pair<Long, FileShapes>>()
+
+    /** The id each live shape of MiniHUD's had when last read, to notice one changed there, which is another id. */
+    private val liveIds = java.util.IdentityHashMap<Any, String>()
+
+    /** Set on joining a world: the notes on MiniHUD's shapes are still to be checked against its files ([settle]). */
+    private var settleDue = false
 
     private class Api(
         val manager: Any,
@@ -148,7 +158,9 @@ object MiniHudShapes {
             try {
                 SafeFiles.writeString(file, GSON.toJson(root))
             } catch (e: Exception) {
+                // The shapes were already said to be switched, so it has to be said that they are not.
                 Log.error("Could not change MiniHUD's file $file", e)
+                Say.tell("MiniHUD's file ${file.fileName} could not be written, so its shapes are as they were; the log says why.")
             }
             fileCache.remove(file)
         }
@@ -186,10 +198,15 @@ object MiniHudShapes {
         }
         val level = minecraft.level ?: run { if (all.isNotEmpty()) all = emptyList(); return }
         val here = level.dimension().identifier().toString()
+        val left = lastDimension?.takeIf { it != here }
         if (here != lastDimension) {
             lastDimension = here
             dirty = true
+            liveIds.clear()
         }
+        // The shapes file may be read a moment after joining.
+        val settling = settleDue && ShapeStore.isOpen
+        if (settling) dirty = true
         val mapDimension = Dimensions.ofMap()
         if (askedFor > 0) askedFor--
         val wantOthers = askedFor > 0 || (mapDimension != null && mapDimension != here)
@@ -213,28 +230,64 @@ object MiniHudShapes {
                     if (reportedBad.add(why)) Log.error("Could not read one of MiniHUD's shapes; it is left out ($why)", e)
                 }
             }
+            followEdits(live)
+            if (settling) {
+                settleDue = false
+                settle(api, here, live)
+            } else if (left != null && ShapeStore.hasMoved) {
+                // MiniHUD writes a dimension's file on leaving it: what was moved there is in it now.
+                filesHere(api).filterValues { it == left }.keys.forEach { ShapeStore.dropMoved(idsIn(readFile(it, left))) }
+            }
             othersLoaded = wantOthers
             all = if (wantOthers) live + otherDimensions(api, here) else live
         }
         if (guard.broken) all = emptyList()
     }
 
+    /** Joined a world: once its shapes file is read, the notes in it are checked against MiniHUD's files. */
+    fun joined() {
+        settleDue = true
+    }
+
     /**
-     * The ids of every shape MiniHUD has for this world, other dimensions' files included whether
-     * or not they were being read, for dropping notes about shapes that are gone. Empty when that
-     * cannot be told.
+     * Gives the notes on a live shape changed in MiniHUD to the id it has now: the same object as
+     * at the last read, with another place or size. Without it, making a hidden or spawn-proofed
+     * shape one block wider quietly showed it again, or stopped the spawn proofing.
      */
-    fun idsForPruning(): Set<String> {
-        val api = api ?: return emptySet()
-        val here = lastDimension ?: return emptySet()
-        if (all.isEmpty()) return emptySet()
-        return try {
-            val others = if (othersLoaded) all.filter { it.file != null } else otherDimensions(api, here)
-            (all.filter { it.file == null } + others).mapTo(HashSet()) { it.id }
-        } catch (e: Throwable) {
-            emptySet()
+    internal fun followEdits(live: List<MiniHudShape>) {
+        val ids = idsIn(live)
+        val gone = HashSet(liveIds.values)
+        for (shape in live) {
+            val old = liveIds[shape.handle ?: continue] ?: continue
+            // Another just like the old one may still be there, with the same id: it keeps the notes too.
+            if (old != shape.id) ShapeStore.carryNotes(old, shape.id, keep = old in ids)
+        }
+        if (ShapeStore.hasMoved) ShapeStore.dropMoved(gone - ids)
+        liveIds.clear()
+        for (shape in live) shape.handle?.let { liveIds[it] = shape.id }
+    }
+
+    /**
+     * Once, on joining: drops the notes about shapes MiniHUD no longer has, and puts back a shape
+     * that was moved into MiniHUD but never reached its file. Done on joining and not on leaving, as
+     * by the time the game tells of leaving, MiniHUD can no longer say which files are this world's:
+     * every other dimension then looked empty, and its notes were thrown away.
+     */
+    private fun settle(api: Api, here: String, live: List<MiniHudShape>) {
+        if (filePrefix(api) == null) return
+        val files = filesHere(api).entries.associate { (file, dimension) -> dimension to readFile(file, dimension) }
+        val known = idsIn(live) + files.values.flatMap { idsIn(it) }
+        ShapeStore.pruneHidden(known, files.filterValues { it.whole }.keys)
+        val back = ShapeStore.settleMoved(known, files.filterValues { !it.whole }.keys)
+        if (back.isNotEmpty()) {
+            Log.info("Put {} shape(s) back that MiniHUD never saved: {} in the {}", back.size, back.joinToString { it.name }, Dimensions.name(here))
+            Say.tell("${back.joinToString { it.name }}: moved into MiniHUD, but the game closed before MiniHUD saved it, so it is back on this mod's map.")
         }
     }
+
+    private fun idsIn(shapes: List<MiniHudShape>): Set<String> = shapes.mapTo(HashSet()) { it.id }
+
+    private fun idsIn(file: FileShapes): Set<String> = idsIn(file.shapes)
 
     fun inDimension(dimension: String): List<MiniHudShape> = all.filter { it.dimension == dimension }
 
@@ -245,6 +298,8 @@ object MiniHudShapes {
     fun clear() {
         all = emptyList()
         fileCache.clear()
+        liveIds.clear()
+        settleDue = false
         safetyNet.restart()
         dirty = true
         lastDimension = null
@@ -260,26 +315,27 @@ object MiniHudShapes {
      * `<server>_dim_<namespace>_<path>.json`, and only holds the one you are in.
      */
     private fun otherDimensions(api: Api, here: String): List<MiniHudShape> {
-        val folder = FabricLoader.getInstance().configDir.resolve("minihud")
-        if (!Files.isDirectory(folder)) return emptyList()
         val prefix = filePrefix(api) ?: return emptyList()
-        val hereName = prefix + here.replace(':', '_') + ".json"
-        val result = ArrayList<MiniHudShape>()
-        var files = 0
-        Files.list(folder).use { paths ->
-            for (file in paths) {
-                val name = file.fileName.toString()
-                // The dimension you are in comes from MiniHUD itself, live, so its file is skipped.
-                if (!name.startsWith(prefix) || !name.endsWith(".json") || name == hereName) continue
-                files++
-                result += readFile(file, dimensionFromFile(name.removePrefix(prefix).removeSuffix(".json")))
-            }
-        }
+        // The dimension you are in comes from MiniHUD itself, live, so its file is skipped.
+        val files = filesHere(api).filterValues { it != here }
+        val result = files.flatMap { (file, dimension) -> readFile(file, dimension).shapes }
         if (reportedPrefix != prefix) {
             reportedPrefix = prefix
-            Log.info("MiniHUD shapes for other dimensions: {} file(s) beginning {}, {} shape(s)", files, prefix, result.size)
+            Log.info("MiniHUD shapes for other dimensions: {} file(s) beginning {}, {} shape(s)", files.size, prefix, result.size)
         }
         return result
+    }
+
+    /** MiniHUD's files for this world, each with its dimension. */
+    private fun filesHere(api: Api): Map<Path, String> {
+        val folder = FabricLoader.getInstance().configDir.resolve("minihud")
+        if (!Files.isDirectory(folder)) return emptyMap()
+        val prefix = filePrefix(api) ?: return emptyMap()
+        // The server says which dimensions it has.
+        val dimensions = Minecraft.getInstance().connection?.levels().orEmpty().map { it.identifier().toString() }
+        return Files.list(folder).use { paths ->
+            paths.filter { it.fileName.toString().let { name -> name.startsWith(prefix) && name.endsWith(".json") } }.toList()
+        }.associateWith { dimensionFromFile(it.fileName.toString().removePrefix(prefix).removeSuffix(".json"), dimensions) }
     }
 
     /** The prefix already reported to the log, so it is said once per world rather than twice a second. */
@@ -293,7 +349,7 @@ object MiniHudShapes {
         // MaLiLib's flag asks for the world's *global* name; false gives the one per dimension,
         // `<server>_dim_<namespace>_<path>.json`, which is how the shape files are named.
         val named = try {
-            api.storageName.invoke(null, false, "", ".json", "minihud_default") as? String
+            api.storageName.invoke(null, false, "", ".json", NO_WORLD) as? String
         } catch (e: Throwable) {
             Log.warn("Could not ask MiniHUD what its files are called: {}", e.toString())
             null
@@ -302,30 +358,63 @@ object MiniHudShapes {
             // Normally `<server>_dim_<dimension>.json`; a MiniHUD that stops adding the dimension
             // would give `<server>.json`, and the files beside it still carry it.
             val base = if ("_dim_" in named) named.substringBefore("_dim_") else named.removeSuffix(".json")
+            // In no world, all it can give is its default, which is no world's.
+            if (base == NO_WORLD) return null
             if (base.isNotEmpty()) return base + "_dim_"
         }
         return ShapeStore.worldKey?.let { it + "_dim_" }
     }
 
-    /** `minecraft_the_nether` back to `minecraft:the_nether`. */
-    private fun dimensionFromFile(text: String): String =
-        if (text.startsWith("minecraft_")) "minecraft:" + text.removePrefix("minecraft_")
-        else text.replaceFirst('_', ':')
+    /** What MaLiLib is asked to call MiniHUD's files when it can name no world. */
+    private const val NO_WORLD = "minihud_default"
 
-    private fun readFile(file: Path, dimension: String): List<MiniHudShape> {
-        val modified = Files.getLastModifiedTime(file).toMillis()
-        fileCache[file]?.let { (time, shapes) -> if (time == modified) return shapes }
-        val shapes = try {
-            val json = Files.newBufferedReader(file).use { JsonParser.parseReader(it) }.asJsonObject
-            json.getAsJsonObject("shapes")?.getAsJsonArray("shapes")?.mapNotNull {
-                it.takeIf { e -> e.isJsonObject }?.let { e -> parse(e.asJsonObject, dimension, file = file) }
-            } ?: emptyList()
-        } catch (e: Exception) {
-            Log.warn("Could not read MiniHUD's {}: {}", file.fileName, e.toString())
-            emptyList()
+    /**
+     * `minecraft_the_nether` back to `minecraft:the_nether`: the one of the server's [dimensions]
+     * that is written so, as `my_mod_caves` could be `my:mod_caves` as well as `my_mod:caves`. Only
+     * guessed when none is.
+     */
+    internal fun dimensionFromFile(text: String, dimensions: Collection<String>): String =
+        dimensions.firstOrNull { it.replace(':', '_') == text }
+            ?: if (text.startsWith("minecraft_")) "minecraft:" + text.removePrefix("minecraft_")
+            else text.replaceFirst('_', ':')
+
+    internal fun readFile(file: Path, dimension: String): FileShapes {
+        val modified = try {
+            Files.getLastModifiedTime(file).toMillis()
+        } catch (e: java.io.IOException) {
+            return FileShapes(emptyList(), whole = false)
         }
-        fileCache[file] = modified to shapes
-        return shapes
+        fileCache[file]?.let { (time, shapes) -> if (time == modified) return shapes }
+        val read = when (val reading = JsonFiles.read(file)) {
+            is JsonFiles.Reading.Read -> shapesIn(reading.json, dimension, file)
+            JsonFiles.Reading.Missing -> FileShapes(emptyList(), whole = false)
+            is JsonFiles.Reading.Damaged -> FileShapes(emptyList(), whole = false).also {
+                Log.warn("Could not read MiniHUD's {}: {}", file.fileName, reading.why.toString())
+            }
+            // Held for a moment: what it held before stands, and it is read again next time.
+            is JsonFiles.Reading.Held -> {
+                Log.warn("Could not read MiniHUD's {} yet: {}", file.fileName, reading.why.toString())
+                return FileShapes(fileCache[file]?.second?.shapes.orEmpty(), whole = false)
+            }
+        }
+        fileCache[file] = modified to read
+        return read
+    }
+
+    /** The shapes in one of MiniHUD's files, each read on its own: one that cannot be leaves the rest. */
+    private fun shapesIn(json: JsonObject, dimension: String, file: Path): FileShapes {
+        var whole = true
+        val list = json.get("shapes")?.takeIf { it.isJsonObject }?.asJsonObject?.get("shapes")?.takeIf { it.isJsonArray }?.asJsonArray
+        val shapes = list?.mapNotNull { element ->
+            try {
+                element.takeIf { it.isJsonObject }?.let { parse(it.asJsonObject, dimension, file = file) }
+            } catch (e: Exception) {
+                whole = false
+                if (reportedBad.add(e.toString())) Log.warn("Could not read a shape in MiniHUD's {}: {}", file.fileName, e.toString())
+                null
+            }
+        }
+        return FileShapes(shapes.orEmpty(), whole)
     }
 
     private val unknownTypes = HashSet<String>()
@@ -358,56 +447,57 @@ object MiniHudShapes {
      * ellipsoids are centred on [y], cylinders, prisms and boxes run 128 blocks above and below
      * it, and cones and pyramids rise from it. All of that can be changed afterwards in MiniHUD's editor.
      *
-     * Says why not when MiniHUD did not take it, so the caller keeps its own copy; null when it did.
+     * Says why not when MiniHUD did not take it, so the caller keeps its own copy, or the id it has there when it did.
      * MiniHUD quietly drops a size over its limits, so the shape is read back before it is added,
      * and one that came out a different size is not added at all.
      */
-    internal fun create(shape: Shape, y: Int, typeId: String? = null, form: MiniHudGeometry.Form? = null, sizes: JsonObject? = null): String? {
-        val api = api ?: return "This version of MiniHUD could not be read."
+    internal fun create(shape: Shape, y: Int, typeId: String? = null, form: MiniHudGeometry.Form? = null, sizes: JsonObject? = null): CreateResult {
+        fun no(why: String) = CreateResult.Refused(why)
+        val api = api ?: return no("This version of MiniHUD could not be read.")
         // Checked and made as the kind MiniHUD will really make, which for a shared shape may be
         // another form: a shared sphere made as a circle and then turned into one kept the circle's
         // height and base, so MiniHUD's sphere seemed the wrong size and stood 128 blocks low.
         val asForm = typeId?.let { MiniHudGeometry.formOfType(it) } ?: form
-        MiniHudGeometry.whyTooBig(shape, asForm)?.let { return it }
+        MiniHudGeometry.whyTooBig(shape, asForm)?.let { return no(it) }
         val here = Dimensions.ofPlayer() == shape.dimension
         val file = if (here) null else fileFor(shape.dimension)
-            ?: return "MiniHUD's files for this world could not be found, so it stays on this mod's map."
+            ?: return no("MiniHUD's files for this world could not be found, so it stays on this mod's map.")
         return try {
             // A shared MiniHUD shape is made again as the kind it was, at the sizes it had.
-            val json = MiniHudGeometry.forMiniHud(shape, y, typeId, form, sizes) ?: return "MiniHUD has no shape like that."
+            val json = MiniHudGeometry.forMiniHud(shape, y, typeId, form, sizes) ?: return no("MiniHUD has no shape like that.")
             // Checked again as it will really be made: shared sizes can make it far bigger than its
             // outline, and MiniHUD crashes the game on a shape too big rather than refusing it.
-            MiniHudGeometry.whyTooBig(json)?.let { return it }
+            MiniHudGeometry.whyTooBig(json)?.let { return no(it) }
             val kind = json.get("type").asString
             val typeClass = Class.forName("fi.dy.masa.minihud.renderer.shapes.ShapeType")
             val type = typeClass.getMethod("fromString", String::class.java).invoke(null, kind)
-                ?: return "This MiniHUD has no $kind shape.".also { Log.warn("MiniHUD has no shape type '{}'", kind) }
+                ?: return no("This MiniHUD has no $kind shape.").also { Log.warn("MiniHUD has no shape type '{}'", kind) }
             val made = typeClass.getMethod("createShape").invoke(type)
             api.shapeClass.getMethod("fromJson", JsonObject::class.java).invoke(made, json)
             val took = api.shapeClass.getMethod("toJson").invoke(made) as JsonObject
             if (!MiniHudGeometry.tookSize(json, took)) {
                 Log.warn("MiniHUD did not take {} at its size: asked for {}, got {}", shape.name, json, took)
-                return "MiniHUD would not take it at its full size, so it stays on this mod's map."
+                return no("MiniHUD would not take it at its full size, so it stays on this mod's map.")
             }
             if (file == null) {
                 api.addShape.invoke(api.manager, made)
             } else {
                 // Saved as MiniHUD itself would save it, so it loads the same as one made there.
-                if (!editFile(file) { shapes -> shapes.add(took); true }) return "MiniHUD's file could not be written; the log says why."
+                if (!editFile(file) { shapes -> shapes.add(took); true }) return no("MiniHUD's file could not be written; the log says why.")
                 Log.info("Added {} to MiniHUD's file for the {}", shape.name, Dimensions.name(shape.dimension))
             }
             readSoon()
-            null
+            CreateResult.Made(parse(took, shape.dimension)?.id)
         } catch (e: Throwable) {
             Log.error("Could not make ${shape.name} in MiniHUD", e)
-            "MiniHUD would not take that shape; the log says why."
+            no("MiniHUD would not take that shape; the log says why.")
         }
     }
 
     /** What came of [tryCreate]. */
     sealed interface CreateResult {
-        /** It is in MiniHUD now. */
-        object Made : CreateResult
+        /** It is in MiniHUD now, with [id] there. */
+        class Made(val id: String?) : CreateResult
 
         /** It was not made, and [why] says so in a line for the screen. */
         class Refused(val why: String) : CreateResult
@@ -429,8 +519,8 @@ object MiniHudShapes {
         json?.let(MiniHudGeometry::whyTooBig)?.let { return CreateResult.Refused(shortened(it)) }
         val warning = json?.let(MiniHudGeometry::lagWarning) ?: MiniHudGeometry.lagWarning(shape, form)
         if (warning != null && !warned) return CreateResult.WarnFirst(warning)
-        create(shape, y, typeId, form, sizes)?.let { return CreateResult.Refused(shortened(it)) }
-        return CreateResult.Made
+        val made = create(shape, y, typeId, form, sizes)
+        return if (made is CreateResult.Refused) CreateResult.Refused(shortened(made.why)) else made
     }
 
     /** A refusal without its "it stays on this mod's map" ending, which does not hold in a screen still open. */

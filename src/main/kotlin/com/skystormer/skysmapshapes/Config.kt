@@ -4,10 +4,8 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import net.fabricmc.loader.api.FabricLoader
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.properties.PropertyDelegateProvider
 import kotlin.properties.ReadWriteProperty
@@ -253,29 +251,67 @@ object Config {
     private fun string(default: String) = setting(default, { it.asString }, { JsonPrimitive(it) })
     private fun colour(default: Int) = setting(default, { Colours.parse(it.asString) }, { JsonPrimitive(Colours.format(it)) })
 
-    fun load() {
-        try {
-            if (!Files.exists(file)) {
-                save()
-                return
+    /** What went wrong reading the file, for the player, until [sayTrouble] has said it. */
+    private var trouble: String? = null
+
+    /** Set when the file is there but could not be read, nor copied aside: it is not written over this session. */
+    private var locked = false
+
+    fun load() = load(file)
+
+    /** [load] from [path]; a file held by another program is waited for a moment, [tries] times. */
+    internal fun load(path: Path, tries: Int = 10) {
+        locked = false
+        trouble = null
+        when (val reading = JsonFiles.readPatiently(path, tries, wait = 100)) {
+            JsonFiles.Reading.Missing -> save(path)
+            is JsonFiles.Reading.Read -> {
+                for (setting in settings.values) setting.load(reading.json)
+                reading.json.get("presets")?.let { readPresets(it) }
             }
-            val json = Files.newBufferedReader(file).use { JsonParser.parseReader(it) }.asJsonObject
-            for (setting in settings.values) setting.load(json)
-            json.getAsJsonArray("presets")?.let { array ->
-                presets = array.mapNotNull { element ->
-                    val preset = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                    val name = preset.get("name")?.asString ?: return@mapNotNull null
-                    val radius = preset.get("radius")?.asDouble ?: return@mapNotNull null
-                    if (!validPreset(name, radius)) return@mapNotNull null
-                    Preset(name, radius, Colours.parse(preset.get("colour")?.asString) ?: Colours.RED.argb)
-                }.take(MAX_PRESETS)
+            is JsonFiles.Reading.Damaged -> {
+                Log.error("Could not read $path; using the defaults", reading.why)
+                val copy = SafeFiles.keepAside(path)
+                locked = copy == null
+                trouble = "could not read its settings, so they are as the mod comes." +
+                    if (copy != null) " The old file is kept as ${copy.fileName}." else NOT_SAVED
             }
-        } catch (e: Exception) {
-            Log.error("Could not read $file; using the defaults", e)
+            is JsonFiles.Reading.Held -> {
+                Log.error("Could not read $path; using the defaults and leaving it as it is", reading.why)
+                locked = true
+                trouble = "could not open its settings, so they are as the mod comes for now.$NOT_SAVED"
+            }
         }
     }
 
-    fun save() {
+    private const val NOT_SAVED = " Changes to them are not saved until you start the game again; the log says more."
+
+    /** Tells the player, once in a world, that their settings could not be read. */
+    fun sayTrouble() {
+        trouble?.let { Say.tell("Sky's Map Shapes $it") }
+        trouble = null
+    }
+
+    /** The presets in the file, each read on its own: one that cannot be used leaves the others. */
+    private fun readPresets(list: JsonElement) {
+        if (!list.isJsonArray) return Log.warn("The presets in skysmapshapes.json could not be read; keeping the ones there are")
+        presets = list.asJsonArray.mapNotNull { element ->
+            try {
+                val preset = element.asJsonObject
+                val name = preset.get("name").asString
+                val radius = preset.get("radius").asDouble
+                Preset(name, radius, Colours.parse(preset.get("colour")?.asString) ?: Colours.RED.argb).takeIf { validPreset(name, radius) }
+            } catch (e: Exception) {
+                Log.warn("Skipping a preset in skysmapshapes.json that could not be read: {}", e.toString())
+                null
+            }
+        }.take(MAX_PRESETS)
+    }
+
+    fun save() = save(file)
+
+    internal fun save(path: Path) {
+        if (locked) return
         try {
             val json = JsonObject()
             for (setting in settings.values) setting.save(json)
@@ -288,9 +324,9 @@ object Config {
                 })
             }
             json.add("presets", array)
-            SafeFiles.writeString(file, GSON.toJson(json))
+            SafeFiles.writeString(path, GSON.toJson(json))
         } catch (e: Exception) {
-            Log.error("Could not save $file", e)
+            Log.error("Could not save $path", e)
         }
     }
 }
