@@ -98,12 +98,91 @@ class MiniHudFilesTest {
         ShapeStore.openAt(folder.resolve("server.json"), "server")
         ShapeStore.put(shape)
         val handle = Any()
-        ShapeStore.movedIntoMiniHud(shape, sphere(8.0).id, holds = true)
+        ShapeStore.movedIntoMiniHud(shape, sphere(8.0).mark, holds = true)
         MiniHudShapes.followEdits(listOf(sphere(8.0, handle)))
         MiniHudShapes.followEdits(listOf(sphere(9.0, handle)))
         assertTrue(ShapeStore.hasMoved, "changed there, it is still only in memory")
         MiniHudShapes.followEdits(emptyList())
         assertFalse(ShapeStore.hasMoved)
+    }
+
+    private val own = Shape(id = "own", label = "Mine", dimension = Dimensions.NETHER, type = Shape.Type.CIRCLE, x = -11, z = 3, radius = 8.0, colour = Colours.RED.argb)
+
+    private fun named(name: String, handle: Any? = null) = MiniHudShapes.parse(JsonParser.parseString(
+        """{"type":"sphere_blocky","display_name":"$name","center":[-10.5,64.0,3.5],"radius":8.0}""").asJsonObject, Dimensions.NETHER, handle)!!
+
+    /** Moves [own] into MiniHUD as [shape], and joins again as after a crash. */
+    private fun moveAndCrash(folder: Path, shape: MiniHudShape) {
+        val file = folder.resolve("server.json")
+        ShapeStore.openAt(file, "server")
+        ShapeStore.put(own)
+        ShapeStore.setSpawnProof(own.id, true)
+        ShapeStore.movedIntoMiniHud(own, shape.mark, holds = true)
+        ShapeStore.openAt(file, "server")
+    }
+
+    private fun file(whole: Boolean, vararg shapes: MiniHudShape) = mapOf(Dimensions.NETHER to MiniHudShapes.FileShapes(shapes.toList(), whole))
+
+    @Test
+    fun aShapePutBackHasItsNotesStill(@TempDir folder: Path) {
+        moveAndCrash(folder, named("Mine"))
+        assertEquals(listOf("own"), MiniHudShapes.settle(emptyList(), file(whole = true), joining = true).map { it.id })
+        assertTrue(ShapeStore.spawnProof("own"))
+        assertFalse(ShapeStore.spawnProof(named("Mine").id))
+    }
+
+    @Test
+    fun anotherOfTheSameSizeInItsPlaceIsNotTakenForIt(@TempDir folder: Path) {
+        moveAndCrash(folder, named("Mine"))
+        val other = named("Older")
+        assertEquals(named("Mine").id, other.id)
+        assertEquals(listOf("own"), MiniHudShapes.settle(emptyList(), file(whole = true, other), joining = true).map { it.id })
+        assertTrue(ShapeStore.spawnProof("own"))
+        assertTrue(ShapeStore.spawnProof(other.id), "the notes were of both")
+    }
+
+    @Test
+    fun aMovedShapeRenamedInMiniHudIsStillKnown(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        ShapeStore.openAt(file, "server")
+        ShapeStore.put(own)
+        val handle = Any()
+        ShapeStore.movedIntoMiniHud(own, named("Mine").mark, holds = true)
+        MiniHudShapes.followEdits(listOf(named("Mine", handle)))
+        MiniHudShapes.followEdits(listOf(named("Renamed", handle)))
+        assertTrue(ShapeStore.hasMoved)
+        ShapeStore.openAt(file, "server")
+        assertEquals(emptyList<Shape>(), MiniHudShapes.settle(emptyList(), file(whole = true, named("Renamed")), joining = true))
+        assertFalse(ShapeStore.hasMoved)
+    }
+
+    @Test
+    fun aFileReadLaterStillSettlesWhatWasMovedBefore(@TempDir folder: Path) {
+        moveAndCrash(folder, named("Mine"))
+        assertEquals(emptyList<Shape>(), MiniHudShapes.settle(emptyList(), file(whole = false), joining = true))
+        assertTrue(ShapeStore.hasMovedBefore, "so it is looked for again")
+        assertTrue(ShapeStore.spawnProof(named("Mine").id))
+        // One moved since then is in MiniHUD's memory, and is not lost for not being in its file.
+        val since = own.copy(id = "since", dimension = Dimensions.END)
+        ShapeStore.put(since)
+        ShapeStore.movedIntoMiniHud(since, MiniHudMark("minihud:minecraft:the_end:since"), holds = true)
+        assertEquals(listOf("own"), MiniHudShapes.settle(emptyList(), file(whole = true), joining = false).map { it.id })
+        assertFalse(ShapeStore.hasMovedBefore)
+        assertTrue(ShapeStore.hasMoved)
+    }
+
+    @Test
+    fun aShapeWithAPartMissingLeavesItsFileInDoubt(@TempDir folder: Path) {
+        fun whole(name: String, shapes: String): Boolean {
+            val file = folder.resolve("$name.json")
+            Files.writeString(file, """{"shapes":{"shapes":[$shapes]}}""")
+            return MiniHudShapes.readFile(file, Dimensions.NETHER).whole
+        }
+        assertFalse(whole("radius", """{"type":"sphere_blocky","center":[1,2,3]}"""))
+        assertFalse(whole("corner", """{"type":"box","corner1":[1,2,3]}"""))
+        assertFalse(whole("type", """{"center":[1,2,3],"radius":4}"""))
+        assertFalse(whole("word", "7"))
+        assertTrue(whole("unknown", """{"type":"spiral","turns":4}"""), "a kind with no outline here is not damage")
     }
 
     @Test

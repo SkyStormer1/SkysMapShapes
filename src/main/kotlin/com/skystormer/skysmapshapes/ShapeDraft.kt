@@ -45,6 +45,8 @@ internal class ShapeDraft {
             ShapeStore.put(shape.copy(id = stored.id, visible = stored.visible, world = stored.world))
             return null
         }
+        // MiniHUD's own are not kept by world.
+        if (miniHud == null) Worlds.whyNotYet(shape.dimension)?.let { return it }
         val made = shape.copy(id = UUID.randomUUID().toString(), world = Worlds.of(shape.dimension))
         if (miniHud == null) {
             ShapeStore.put(made)

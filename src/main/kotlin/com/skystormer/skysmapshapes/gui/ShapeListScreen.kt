@@ -11,6 +11,7 @@ import com.skystormer.skysmapshapes.MiniHudShape
 import com.skystormer.skysmapshapes.MiniHudShapes
 import com.skystormer.skysmapshapes.Shape
 import com.skystormer.skysmapshapes.ShapeStore
+import com.skystormer.skysmapshapes.Worlds
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.CycleButton
@@ -39,6 +40,10 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
     /** The list itself, replaced on every change without touching the search box. */
     private val list = PagedRows({ addRenderableWidget(it) }, { removeWidget(it) })
     private lateinit var showAll: Button
+
+    /** What the rows were made from that changes by itself: Move waits for Xaero's map to know the world. */
+    private var madeFrom: Any? = null
+    private fun worldNow(): Any = Worlds.ids to Worlds.allKnown()
 
     override val columnWidth: Int get() = minOf(MAX_WIDTH, width - 16)
     override val margin = 6
@@ -91,6 +96,11 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
         refreshRows()
     }
 
+    override fun tick() {
+        super.tick()
+        if (worldNow() != madeFrom) refreshRows()
+    }
+
     /** The shapes this list shows: matching the search, in the chosen dimensions. */
     private fun shapes(): List<MapShape> {
         val here = currentDimension()
@@ -103,6 +113,7 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
     }
 
     private fun refreshRows() {
+        madeFrom = worldNow()
         val shapes = shapes()
         val shown = list.pageOf(shapes)
         val remembered = ShapeStore.hiddenByHideAll(shapes)

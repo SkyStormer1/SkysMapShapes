@@ -253,8 +253,8 @@ object MapMenus {
                 val made = MiniHudShapes.create(shape, y, form = form)
                 if (made is MiniHudShapes.CreateResult.Made) {
                     // Where you are, MiniHUD only holds it in memory until you leave the dimension.
-                    if (made.id == null) ShapeStore.remove(shape.id)
-                    else ShapeStore.movedIntoMiniHud(shape, made.id, holds = Dimensions.ofPlayer() == shape.dimension)
+                    if (made.mark == null) ShapeStore.remove(shape.id)
+                    else ShapeStore.movedIntoMiniHud(shape, made.mark, holds = Dimensions.ofPlayer() == shape.dimension)
                     say("${shape.name} is now a MiniHUD ${MiniHudGeometry.formName(shape.type, form).lowercase()}" +
                         if (Dimensions.ofPlayer() == shape.dimension) "" else ", there when you next go to the ${Dimensions.name(shape.dimension)}")
                 } else if (made is MiniHudShapes.CreateResult.Refused) {

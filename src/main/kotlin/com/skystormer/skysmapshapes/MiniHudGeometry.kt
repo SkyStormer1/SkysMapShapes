@@ -561,6 +561,9 @@ internal object MiniHudGeometry {
      */
     private val SHAREABLE_TYPES: Set<String> = NEEDS.keys + "centered_box"
 
+    /** Whether [type] is a kind that always has an outline: one without is damaged, not of a kind unknown here. */
+    fun knows(type: String): Boolean = type in SHAREABLE_TYPES || type == "block_line"
+
     /** [type] when it is a kind of MiniHUD shape a shared line may ask for; null otherwise. */
     fun shareableType(type: String?): String? = type?.takeIf { it in SHAREABLE_TYPES }
 

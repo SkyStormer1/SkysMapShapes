@@ -254,7 +254,8 @@ internal object LitematicaPlacement {
         // Removing one while none is selected selects the first there is; none stays none.
         val selected = manager.selectedSchematicPlacement.takeIf { it !== old }
         manager.removeSchematicPlacement(old, false)
-        manager.setSelectedSchematicPlacement(selected)
+        // Selecting one, even the one that is, clears its material list.
+        if (manager.selectedSchematicPlacement !== selected) manager.setSelectedSchematicPlacement(selected)
     }
 
     /** Whether x, y, z is inside the placement's box. */

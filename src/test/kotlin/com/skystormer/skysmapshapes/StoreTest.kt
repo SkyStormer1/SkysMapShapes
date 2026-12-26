@@ -84,6 +84,34 @@ class StoreTest {
         assertEquals(listOf(farm), ShapeStore.all)
     }
 
+    /** Read as text all the same, the bad letter was replaced, and the next save kept the replacement. */
+    @Test
+    fun aFileWithBytesThatAreNoTextIsDamaged(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        val bytes = "{\"shapes\":[],\"note\":\"?\"}".toByteArray().also { it[it.indexOf('?'.code.toByte())] = 0xE9.toByte() }
+        Files.write(file, bytes)
+        assertTrue(JsonFiles.read(file) is JsonFiles.Reading.Damaged)
+        open(file)
+        ShapeStore.put(farm)
+        assertTrue(bytes.contentEquals(Files.readAllBytes(folder.resolve(beside(file).single()))))
+        Files.writeString(file, "{\"note\":\"é世\"}")
+        assertEquals("é世", (JsonFiles.read(file) as JsonFiles.Reading.Read).json.get("note").asString)
+    }
+
+    @Test
+    fun shapesThatCannotBeTakenOverYetAreNotTakenForNone(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        var tries = 0
+        val takeOver = {
+            if (++tries < 3) throw java.io.IOException("held")
+            Files.writeString(file, "{\"shapes\":[]}")
+            Unit
+        }
+        assertTrue(WorldFiles.read(file, takeOver) is JsonFiles.Reading.Held)
+        assertTrue(JsonFiles.readPatiently(file, tries = 5, wait = 1, read = { WorldFiles.read(file, takeOver) }) is JsonFiles.Reading.Read)
+        assertEquals(3, tries)
+    }
+
     @Test
     fun aShapeThatCannotBeReadIsKeptAsItWas(@TempDir folder: Path) {
         val file = folder.resolve("server.json")
@@ -133,7 +161,7 @@ class StoreTest {
         open(file)
         ShapeStore.put(farm.copy(visible = false))
         ShapeStore.setSpawnProof(farm.id, true)
-        ShapeStore.movedIntoMiniHud(farm, sphere, holds = true)
+        ShapeStore.movedIntoMiniHud(farm, MiniHudMark(sphere, "Farm", farm.colour), holds = true)
     }
 
     @Test
@@ -166,7 +194,7 @@ class StoreTest {
         val file = folder.resolve("server.json")
         moveFarm(file)
         open(file)
-        assertEquals(emptyList<Shape>(), ShapeStore.settleMoved(setOf(sphere), emptySet()))
+        assertEquals(emptyList<Shape>(), ShapeStore.settleMoved(setOf(MiniHudMark(sphere, "Farm", farm.colour)), emptySet()))
         assertFalse(ShapeStore.hasMoved)
         assertTrue(ShapeStore.spawnProof(sphere))
     }

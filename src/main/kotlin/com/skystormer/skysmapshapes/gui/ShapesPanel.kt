@@ -132,7 +132,11 @@ object ShapesPanel {
         // The panel goes, not the game, when something in it fails: all it does starts at one of these two.
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
             guard.run("draw the Shapes panel", Unit) { super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick) }
-            if (guard.broken) visible = false
+            if (guard.broken) {
+                visible = false
+                // Out of the share too, or it still covers the panels behind it.
+                leave()
+            }
         }
 
         override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =

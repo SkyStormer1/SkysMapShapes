@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -154,12 +155,18 @@ class WorldsTest {
         settle(overworld to lobby)
         assertFalse(ShapeStore.offerMove(), "nor asked again next time")
         // The line in chat can still be clicked. The Nether's stays: which world its map is of is not known.
-        assertEquals(1, ShapeStore.moveAllHere())
+        val code = ShapeStore.offer!!.code
+        ShapeStore.put(circle("later"))
+        assertEquals(0, ShapeStore.moveAllHere("another"), "another server's offer")
+        settle(overworld to "mw9,1,9")
+        assertEquals(0, ShapeStore.moveAllHere(code), "not the world it was offered for")
+        settle(overworld to lobby)
+        assertEquals(1, ShapeStore.moveAllHere(code), "only what was offered")
         assertEquals(listOf("a"), shown())
         assertNull(ShapeStore.byId("n")!!.world)
         settle(overworld to main)
-        assertEquals(1, ShapeStore.moveAllHere(), "and back with the same click")
-        assertEquals(listOf("a"), shown())
+        assertEquals(1, ShapeStore.moveAllHere(code), "and back with the same click")
+        assertEquals(listOf("a", "later"), shown())
     }
 
     @Test
@@ -168,10 +175,42 @@ class WorldsTest {
         ShapeStore.put(circle("lobby", lobby))
         settle(overworld to lobby)
         assertFalse(ShapeStore.offerMove())
-        assertEquals(0, ShapeStore.moveAllHere())
-        assertEquals(listOf("lobby"), shown())
+        assertNull(ShapeStore.offer)
         settle(overworld to "mw9,1,9")
-        assertEquals(0, ShapeStore.moveAllHere(), "nor those of two others")
+        assertFalse(ShapeStore.offerMove(), "nor those of two others")
+    }
+
+    @Test
+    fun aNewShapeWaitsUntilItIsKnownWhichWorldItIsIn() {
+        fun add() = ShapeDraft().save(circle("draft"), null, null, "Create")
+        Worlds.take(WorldReading(mapOf(overworld to main), settled = false, byHand = true), overworld)
+        assertNotNull(add())
+        assertEquals(emptyList<Shape>(), ShapeStore.all)
+        settle(overworld to lobby)
+        assertNull(add())
+        assertEquals(lobby, ShapeStore.all.single().world)
+        // The map being chosen again, as when a server moves you on.
+        Worlds.take(WorldReading(mapOf(overworld to lobby), settled = false, byHand = false), overworld)
+        assertNotNull(add())
+        repeat(600) { Worlds.take(WorldReading(mapOf(overworld to lobby), settled = false, byHand = false), overworld) }
+        assertNull(add(), "but not for ever")
+    }
+
+    @Test
+    fun aNewShapeIsNotPutInADimensionWhoseWorldIsNotKnown() {
+        Worlds.open(mapOf(overworld to main, nether to main))
+        settle(overworld to lobby)
+        assertNotNull(Worlds.whyNotYet(nether))
+        settle(overworld to main)
+        assertNull(Worlds.whyNotYet(nether), "in the main world there is no doubt")
+    }
+
+    @Test
+    fun whichDimensionsAreKnownFollowsTheMap() {
+        settle(overworld to lobby, nether to "")
+        assertEquals(setOf(overworld), Worlds.allKnown())
+        Worlds.take(WorldReading(emptyMap(), settled = false, byHand = false), overworld)
+        assertEquals(emptySet<String>(), Worlds.allKnown())
     }
 
     @Test
@@ -185,7 +224,8 @@ class WorldsTest {
 
     @Test
     fun aWorldIsNamedByItsFolder() {
-        assertEquals("singleplayer-New_World", WorldFiles.ofSave("New World"))
+        assertEquals("singleplayer-New_World", WorldFiles.ofSave("New_World"))
+        assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New_World"))
         assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New World (1)"))
         assertNotEquals(WorldFiles.ofSave("世界"), WorldFiles.ofSave("生存"))
         assertEquals("mc.example.net", WorldFiles.ofServer("mc.example.net"))
@@ -198,19 +238,36 @@ class WorldsTest {
         Files.writeString(folder.resolve("singleplayer-Castle.json"), "mine")
         Files.writeString(folder.resolve("singleplayer-Castle.json.unreadable-1"), "copy")
         Files.writeString(folder.resolve("singleplayer-Castles.json"), "another's")
-        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Castle", listOf("New World", "Castles"))
-        assertEquals(listOf("singleplayer-Castles.json", "singleplayer-New_World.json", "singleplayer-New_World.json.unreadable-1"), files(folder))
-        assertEquals("mine", Files.readString(folder.resolve("singleplayer-New_World.json")))
+        val key = WorldFiles.ofSave("New World")
+        WorldFiles.takeOver(folder, "New World", "Castle", listOf("New World", "Castles"))
+        assertEquals(listOf("singleplayer-Castles.json", "$key.json", "$key.json.unreadable-1"), files(folder))
+        assertEquals("mine", Files.readString(folder.resolve("$key.json")))
+    }
+
+    @Test
+    fun aWorldWithASpaceInItsNameKeepsWhatItSavedWithoutOne(@TempDir folder: Path) {
+        val old = folder.resolve("singleplayer-New_World.json")
+        Files.writeString(old, "mine")
+        WorldFiles.takeOver(folder, "New World", "Renamed", listOf("New World", "New World (1)"))
+        assertEquals(listOf(WorldFiles.ofSave("New World") + ".json"), files(folder))
+        // Shared with a world that goes by that very name: each goes on with all of it.
+        Files.writeString(old, "both")
+        WorldFiles.takeOver(folder, "New World", "New World", listOf("New World", "New_World"))
+        assertEquals("mine", Files.readString(folder.resolve(WorldFiles.ofSave("New World") + ".json")), "what it has is never replaced")
+        Files.delete(folder.resolve(WorldFiles.ofSave("New World") + ".json"))
+        WorldFiles.takeOver(folder, "New World", "New World", listOf("New World", "New_World"))
+        assertEquals("both", Files.readString(folder.resolve(WorldFiles.ofSave("New World") + ".json")))
+        assertEquals("both", Files.readString(old))
     }
 
     @Test
     fun aFileOfAnotherWorldIsNeverTaken(@TempDir folder: Path) {
         Files.writeString(folder.resolve("singleplayer-New_World.json"), "the first's")
-        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World (1)"), "singleplayer-New_World", listOf("New World", "New World (1)"))
+        WorldFiles.takeOver(folder, "New World (1)", "New World", listOf("New World", "New World (1)"))
         assertEquals(listOf("singleplayer-New_World.json"), files(folder))
         // Nor is one it has already written over.
         Files.writeString(folder.resolve("singleplayer-Mine.json"), "mine")
-        WorldFiles.takeOver(folder, "singleplayer-Mine", "singleplayer-New_World", listOf("Mine"))
+        WorldFiles.takeOver(folder, "Mine", "New World", listOf("Mine"))
         assertEquals("mine", Files.readString(folder.resolve("singleplayer-Mine.json")))
     }
 }

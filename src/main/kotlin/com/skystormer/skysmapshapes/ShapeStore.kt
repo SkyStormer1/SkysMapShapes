@@ -88,8 +88,12 @@ object ShapeStore {
      */
     private var moved: List<Moved> = emptyList()
 
-    /** [shape], moved into MiniHUD, where its id is [miniHudId]. */
-    class Moved(val shape: Shape, val miniHudId: String)
+    /**
+     * [shape], moved into MiniHUD, where it is [mark]: its id there alone is any shape of that size
+     * in that place. [before] this world was joined, or since: only one from before can have been
+     * lost, as one moved since is still in MiniHUD's memory.
+     */
+    class Moved(val shape: Shape, val mark: MiniHudMark, val before: Boolean = false)
 
     /**
      * Set when the file is there but could not be read, nor copied aside: it is never written over
@@ -100,6 +104,13 @@ object ShapeStore {
 
     /** Whether moving all the shapes to another world of this server has been offered: once is enough ([offerMove]). */
     private var moveOffered = false
+
+    /** What that offer was of, for the click on it. */
+    internal var offer: Offer? = null
+        private set
+
+    /** The offer to move [shapes] (their ids) from the main world to the one in [to], by dimension. [code] is in the click, which so is good for no other offer. */
+    class Offer(val code: String, val to: Map<String, String>, val shapes: Set<String>)
 
     /** Whether the player has been told again, at the first change they made, that nothing is saved. */
     private var toldLocked = false
@@ -120,16 +131,17 @@ object ShapeStore {
         }
         val (name, key) = world
         val folder = FabricLoader.getInstance().configDir.resolve("skysmapshapes")
-        takeOverOldName(minecraft, folder, key)
         val path = folder.resolve("$key.json")
+        val takeOver = takingOver(minecraft, folder)
+        fun read() = WorldFiles.read(path, takeOver)
         val run = ++opened
-        val reading = JsonFiles.read(path)
+        val reading = read()
         if (reading !is JsonFiles.Reading.Held) return openWith(path, name, reading)
         // Held by another program for a moment: read once it is let go, without the game waiting for it.
         // Until then there is no world open here, so nothing can be added that the file would then replace.
         Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
         Thread({
-            val later = JsonFiles.readPatiently(path) { run == opened }
+            val later = JsonFiles.readPatiently(path, read = ::read) { run == opened }
             minecraft.execute { if (run == opened) openWith(path, name, later) }
         }, "Sky's Map Shapes open").apply { isDaemon = true }.start()
     }
@@ -183,6 +195,7 @@ object ShapeStore {
         lightRoles = contents.lightRoles
         spawnProofIds = contents.spawnProofIds
         moveOffered = contents.moveOffered
+        offer = contents.offer
         all = contents.shapes
     }
 
@@ -196,11 +209,12 @@ object ShapeStore {
      * A shape's id says where and how big it is, so one changed while this mod was not looking has a
      * new one and leaves the old note behind; without this they would pile up in the file forever.
      * Only for dimensions whose shapes are known for certain: a file that could not be read says
-     * nothing about what is gone.
+     * nothing about what is gone. Those on a shape still on its way there ([moved]) stay as well.
      */
     fun pruneHidden(known: Set<String>, dimensions: Set<String>) {
         val beginnings = dimensions.map { "$MINIHUD_ID$it:" }
-        fun keep(id: String) = id in known || beginnings.none(id::startsWith)
+        val coming = moved.mapTo(HashSet()) { it.mark.id }
+        fun keep(id: String) = id in known || id in coming || beginnings.none(id::startsWith)
         val hidden = hiddenMiniHud.filterTo(HashSet(), ::keep)
         val shown = shownMiniHud.filterTo(HashSet(), ::keep)
         // Hide all's notes on this mod's own shapes are pruned as those shapes are deleted.
@@ -247,22 +261,26 @@ object ShapeStore {
         hiddenByHideAll = carried(hiddenByHideAll)
         lightRoles = carried(lightRoles)
         spawnProofIds = carried(spawnProofIds)
-        if (moved.any { it.miniHudId == from }) {
-            any = true
-            moved = moved.map { if (it.miniHudId == from) Moved(it.shape, to) else it }
-        }
         return any
     }
 
+    /** A shape moved into MiniHUD that was [from] there has been changed there, and is [to] now. */
+    fun followMoved(from: MiniHudMark, to: MiniHudMark) {
+        val index = moved.indexOfFirst { it.mark.fits(from) }
+        if (index < 0) return
+        moved = moved.toMutableList().also { it[index] = Moved(it[index].shape, to, it[index].before) }
+        save()
+    }
+
     /**
-     * [shape] is MiniHUD's now, as [miniHudId], with its notes. While MiniHUD [holds] it in memory
+     * [shape] is MiniHUD's now, as [mark], with its notes. While MiniHUD [holds] it in memory
      * only, a copy stays in the file ([moved]).
      */
-    fun movedIntoMiniHud(shape: Shape, miniHudId: String, holds: Boolean) {
+    fun movedIntoMiniHud(shape: Shape, mark: MiniHudMark, holds: Boolean) {
         val visible = byId(shape.id)?.visible ?: shape.visible
-        carry(shape.id, miniHudId, keep = false)
-        if (!visible) noteOnMap(miniHudId, visible = false, enabledInMiniHud = true)
-        if (holds) moved = moved + Moved(shape.copy(visible = visible), miniHudId)
+        carry(shape.id, mark.id, keep = false)
+        if (!visible) noteOnMap(mark.id, visible = false, enabledInMiniHud = true)
+        if (holds) moved = moved + Moved(shape.copy(visible = visible), mark)
         all = all.filter { it.id != shape.id }
         save()
     }
@@ -270,28 +288,33 @@ object ShapeStore {
     /** Whether MiniHUD still has to write one of the shapes moved there to its file. */
     val hasMoved: Boolean get() = moved.isNotEmpty()
 
-    /** MiniHUD's shapes with [ids] are in its files now, or were deleted there: no copy of them is needed. */
-    fun dropMoved(ids: Set<String>) {
-        val left = moved.filter { it.miniHudId !in ids }
+    /** Whether one of them is from [before][Moved.before] this world was joined, and MiniHUD's file still has to say whether it got there. */
+    val hasMovedBefore: Boolean get() = moved.any { it.before }
+
+    /** These [shapes] of MiniHUD's are in its files now, or were deleted there: no copy of them is needed. */
+    fun dropMoved(shapes: Set<MiniHudMark>) {
+        val left = moved.filter { one -> shapes.none(one.mark::fits) }
         if (left.size == moved.size) return
         moved = left
         save()
     }
 
     /**
-     * On joining, with every shape in MiniHUD's files [known], other than those of the dimensions
-     * that could not be read ([unknown]): a shape moved into MiniHUD that never reached its file,
-     * as when the game crashed, is put back on this mod's map. Answers those put back.
+     * With every shape in MiniHUD's files [known], other than those of the dimensions
+     * that could not be read ([unknown]): a shape moved into MiniHUD before this world was joined that
+     * never reached its file, as when the game crashed, is put back on this mod's map. Answers those put back.
      */
-    fun settleMoved(known: Set<String>, unknown: Set<String>): List<Shape> {
-        if (moved.isEmpty()) return emptyList()
-        val lost = moved.filter { it.miniHudId !in known && it.shape.dimension !in unknown }
-        for (one in lost) carry(one.miniHudId, one.shape.id, keep = false)
+    fun settleMoved(known: Set<MiniHudMark>, unknown: Set<String>): List<Shape> {
+        val (there, missing) = moved.filter { it.before }.partition { one -> known.any(one.mark::fits) }
+        val lost = missing.filter { it.shape.dimension !in unknown }
+        if (there.isEmpty() && lost.isEmpty()) return emptyList()
+        // Another in the same place, of the same size, has the same notes.
+        for (one in lost) carry(one.mark.id, one.shape.id, keep = known.any { it.id == one.mark.id })
         // Whether it is on the map is in the shape itself, for this mod's own.
         val ids = lost.mapTo(HashSet()) { it.shape.id }
         hiddenMiniHud = hiddenMiniHud - ids
         shownMiniHud = shownMiniHud - ids
-        moved = moved.filter { it.miniHudId !in known && it.shape.dimension in unknown }
+        moved = moved - there.toSet() - lost.toSet()
         val back = lost.map { it.shape }.filter { byId(it.id) == null }
         all = all + back
         save()
@@ -490,7 +513,7 @@ object ShapeStore {
     }
 
     /**
-     * The shapes [moveAllHere] would move: every one that can be, when they are all of one other world
+     * The shapes [offerMove] offers to move: every one that can be, when they are all of one other world
      * and this one has none of its own. With shapes in both, moving them all would mix the two for
      * good, so then there are none, and each is moved from the Shapes list.
      */
@@ -500,13 +523,28 @@ object ShapeStore {
         return if (apart) shapes else emptyList()
     }
 
-    /** Moves every shape to the world you are in, and says so: the click on [offerMove]'s line, which takes them back as well. */
-    fun moveAllHere(): Int {
-        val count = moveHere(allElsewhere())
-        Say.tell(if (count > 0) "Moved $count shape${if (count == 1) "" else "s"} to this world. The same click in the world they came from takes them back."
-            else "There is nothing to move to this world all at once. Single shapes can be moved from the Shapes list, under All dimensions.")
+    /**
+     * The click on [offerMove]'s line, with that offer's [code]: moves the shapes it was of to the world
+     * it was made in, or in the world they came from takes them back, and says so. In any other
+     * world, or for another server's offer, nothing moves.
+     */
+    fun moveAllHere(code: String): Int {
+        val offer = offer?.takeIf { it.code == code }
+        val places = offer?.to.orEmpty().filterKeys(Worlds::known)
+        val meant = places.all { (dimension, world) -> Worlds.of(dimension) == world } || places.keys.all { Worlds.of(it) == null }
+        val count = if (offer == null || !meant) 0 else moveHere(all.filter {
+            it.id in offer.shapes && it.dimension in places && (it.world == null || it.world == places[it.dimension])
+        })
+        Say.tell(when {
+            count > 0 -> "Moved $count shape${if (count == 1) "" else "s"} to this world. The same click in the world they came from takes them back."
+            offer != null && places.isEmpty() -> "Xaero's map does not know yet which world this is. Try again in a moment."
+            offer == null || !meant -> "That offer was for another world, so nothing was moved. $MOVE_ONE"
+            else -> "There is nothing left to move to this world. $MOVE_ONE"
+        })
         return count
     }
+
+    private const val MOVE_ONE = "Single shapes can be moved from the Shapes list, under All dimensions."
 
     /**
      * Called every client tick: the first time you are in a second world of this server while every
@@ -516,11 +554,16 @@ object ShapeStore {
      */
     fun offerMove(): Boolean {
         if (moveOffered || locked || all.isEmpty() || Worlds.ids.isEmpty()) return false
-        if (all.any { it.world != null } || allElsewhere().isEmpty()) return false
+        if (all.any { it.world != null }) return false
+        val shapes = allElsewhere().ifEmpty { return false }
+        val to = HashMap<String, String>()
+        for (dimension in shapes.map { it.dimension }.distinct()) to[dimension] = Worlds.of(dimension) ?: return false
+        val made = Offer(UUID.randomUUID().toString().take(8), to, shapes.mapTo(HashSet()) { it.id })
+        offer = made
         moveOffered = true
         save()
         Say.offer("Your shapes on this server are kept with the world you were in first.", "[Move them all to this world]",
-            "/${ShapeShare.COMMAND} $MOVE", "Nothing moves unless you click. The same click there takes them back.")
+            "/${ShapeShare.COMMAND} $MOVE ${made.code}", "Nothing moves unless you click. The same click there takes them back.")
         return true
     }
 
@@ -559,15 +602,18 @@ object ShapeStore {
 
     private fun saveFolder(server: MinecraftServer): Path = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
 
-    /** Single player's files were named after the world's name in the list, which two can share: see [WorldFiles.takeOver]. */
-    private fun takeOverOldName(minecraft: Minecraft, folder: Path, key: String) {
-        val server = minecraft.singleplayerServer ?: return
-        if (minecraft.currentServer != null) return
-        try {
-            val saves = Files.list(saveFolder(server).parent).use { all -> all.filter(Files::isDirectory).map { it.name }.toList() }
-            WorldFiles.takeOver(folder, key, WorldFiles.ofSaveBefore(server.worldData.levelName), saves)
-        } catch (e: Exception) {
-            Log.error("Could not take over this world's shapes from the file named after it", e)
+    /**
+     * Single player's files were named after the world's name in the list, which two can share: see
+     * [WorldFiles.takeOver]. The game is asked here and now; what this answers does the work, on any thread.
+     */
+    private fun takingOver(minecraft: Minecraft, folder: Path): () -> Unit {
+        val server = minecraft.singleplayerServer
+        if (server == null || minecraft.currentServer != null) return {}
+        val save = saveFolder(server)
+        val name = server.worldData.levelName
+        return {
+            val saves = Files.list(save.parent).use { all -> all.filter(Files::isDirectory).map { it.name }.toList() }
+            WorldFiles.takeOver(folder, save.name, name, saves)
         }
     }
 
@@ -593,6 +639,7 @@ object ShapeStore {
         val mains: Map<String, String> = emptyMap(),
         /** Whether moving them all to another world has been offered ([offerMove]). */
         val moveOffered: Boolean = false,
+        val offer: Offer? = null,
         /** False when something in the file could be neither read nor kept as it was. */
         val whole: Boolean = true,
     )
@@ -633,7 +680,9 @@ object ShapeStore {
             shapes = shapes,
             unread = unread,
             moved = note("movedIntoMiniHud", emptyList()) { list ->
-                list.asJsonArray.map { Moved(shape(it.asJsonObject.get("shape")), it.asJsonObject.get("as").asString) }
+                list.asJsonArray.map { it.asJsonObject }.map {
+                    Moved(shape(it.get("shape")), MiniHudMark(it.get("as").asString, it.get("label")?.asString, it.get("colour")?.asInt), before = true)
+                }
             },
             hiddenMiniHud = note("hiddenMiniHud", emptySet(), ::ids),
             shownMiniHud = note("shownMiniHud", emptySet(), ::ids),
@@ -644,6 +693,9 @@ object ShapeStore {
             spawnProofIds = note("spawnProof", emptySet(), ::ids),
             mains = note("main_worlds", emptyMap()) { it.asJsonObject.entrySet().associate { (dimension, id) -> dimension to id.asString } },
             moveOffered = note("moveOffered", false) { it.asBoolean },
+            offer = note("moveOffer", null) { it.asJsonObject.let { o ->
+                Offer(o.get("code").asString, o.getAsJsonObject("to").entrySet().associate { (dimension, id) -> dimension to id.asString }, ids(o.get("shapes")))
+            } },
             whole = whole,
         )
     }
@@ -683,7 +735,7 @@ object ShapeStore {
             return
         }
         try {
-            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty(), moveOffered)))
+            SafeFiles.writeString(path, write(Contents(all, unread, moved, hiddenMiniHud, shownMiniHud, hiddenByHideAll, lightRoles, spawnProofIds, Worlds.mains.orEmpty(), moveOffered, offer)))
             if (unsaved) Say.tell("Your shapes are saved again.")
             unsaved = false
         } catch (e: Exception) {
@@ -702,12 +754,26 @@ object ShapeStore {
         json.addProperty("version", 1)
         if (contents.mains.isNotEmpty()) json.add("main_worlds", JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
         if (contents.moveOffered) json.addProperty("moveOffered", true)
+        contents.offer?.let { offer ->
+            json.add("moveOffer", JsonObject().apply {
+                addProperty("code", offer.code)
+                add("to", JsonObject().also { o -> offer.to.toSortedMap().forEach(o::addProperty) })
+                add("shapes", JsonArray().also { a -> offer.shapes.sorted().forEach(a::add) })
+            })
+        }
         json.add("shapes", JsonArray().also { a ->
             contents.shapes.forEach { a.add(toJson(it)) }
             contents.unread.forEach(a::add)
         })
         if (contents.moved.isNotEmpty()) json.add("movedIntoMiniHud", JsonArray().also { a ->
-            contents.moved.forEach { one -> a.add(JsonObject().apply { add("shape", toJson(one.shape)); addProperty("as", one.miniHudId) }) }
+            contents.moved.forEach { one -> 
+                a.add(JsonObject().apply {
+                    add("shape", toJson(one.shape))
+                    addProperty("as", one.mark.id)
+                    one.mark.label?.let { addProperty("label", it) }
+                    one.mark.colour?.let { addProperty("colour", it) }
+                })
+            }
         })
         fun ids(name: String, ids: Set<String>) {
             if (ids.isNotEmpty()) json.add(name, JsonArray().also { a -> ids.sorted().forEach(a::add) })

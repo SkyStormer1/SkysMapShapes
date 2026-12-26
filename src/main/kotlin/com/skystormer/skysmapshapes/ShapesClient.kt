@@ -47,7 +47,7 @@ object ShapesClient : ClientModInitializer {
         // Action-bar text comes through here too ([overlay]); a shape there is not turned into a chat line.
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay -> overlay || ShapeShare.onChat(message.string) }
 
-        // `fix <check>` is spawn proofing's [Fix it], `move-here` moves every shape to this world; any
+        // `fix <check>` is spawn proofing's [Fix it], `move-here <code>` takes up an offer to move the shapes to this world; any
         // other word is a shared shape's code. Brigadier tries a matching literal before the argument,
         // and no code is ever one of those words.
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
@@ -62,10 +62,12 @@ object ShapesClient : ClientModInitializer {
                         )
                     )
                     .then(
-                        ClientCommands.literal(ShapeStore.MOVE).executes {
-                            ShapeStore.moveAllHere()
-                            1
-                        }
+                        ClientCommands.literal(ShapeStore.MOVE).then(
+                            ClientCommands.argument("offer", StringArgumentType.word()).executes { context ->
+                                ShapeStore.moveAllHere(StringArgumentType.getString(context, "offer"))
+                                1
+                            }
+                        )
                     )
                     .then(
                         ClientCommands.argument("code", StringArgumentType.word()).executes { context ->

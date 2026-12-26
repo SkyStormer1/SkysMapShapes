@@ -2,6 +2,15 @@ package com.skystormer.skysmapshapes
 
 import java.nio.file.Path
 
+/**
+ * What tells one MiniHUD shape from another here: its [id], which is only its kind, place and size,
+ * and its name and colour. Those two are null where they were not noted, and then fit any.
+ */
+data class MiniHudMark(val id: String, val label: String? = null, val colour: Int? = null) {
+    fun fits(other: MiniHudMark): Boolean =
+        id == other.id && (label == null || label == other.label) && (colour == null || colour == other.colour)
+}
+
 /** A shape read from MiniHUD: shown, hidden or jumped to here, but edited only in MiniHUD. */
 class MiniHudShape(
     override val id: String,
@@ -27,6 +36,8 @@ class MiniHudShape(
     fun withEnabled(on: Boolean) = MiniHudShape(
         id, label, dimension, colour, geometry, typeId, on, centreY, handle, file, volume, sizes,
     )
+
+    val mark: MiniHudMark get() = MiniHudMark(id, label, colour)
 
     /** Why MiniHUD could not draw it at the sizes it has there, for the player; null when it can. */
     fun whyTooBig(): String? {

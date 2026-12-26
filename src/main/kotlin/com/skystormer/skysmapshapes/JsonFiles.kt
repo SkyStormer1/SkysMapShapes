@@ -3,6 +3,7 @@ package com.skystormer.skysmapshapes
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -27,27 +28,29 @@ object JsonFiles {
 
     fun read(path: Path): Reading {
         if (!Files.exists(path)) return Reading.Missing
-        val text = try {
-            String(Files.readAllBytes(path), Charsets.UTF_8)
+        val bytes = try {
+            Files.readAllBytes(path)
         } catch (e: IOException) {
             return Reading.Held(e)
         }
         return try {
+            // A new decoder says so when the bytes are not text; String puts a mark in their place, which the next save would keep.
+            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
             Reading.Read(JsonParser.parseString(text).asJsonObject)
         } catch (e: Exception) {
             Reading.Damaged(e)
         }
     }
 
-    /** [read], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. */
-    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, wanted: () -> Boolean = { true }): Reading {
+    /** [read] of [path], tried up to [tries] times, [wait] milliseconds apart, while the file is held and [wanted] says to go on. */
+    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, read: () -> Reading = { read(path) }, wanted: () -> Boolean = { true }): Reading {
         for (i in 1 until tries) {
-            val reading = read(path)
+            val reading = read()
             if (reading !is Reading.Held) return reading
             if (i == 1) Log.warn("Could not read {} yet, trying again for a while: {}", path, reading.why.toString())
             if (!wanted()) return reading
             Thread.sleep(wait)
         }
-        return read(path)
+        return read()
     }
 }
