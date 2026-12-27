@@ -95,7 +95,7 @@ object SettingsScreen {
             val mod = +toggle("Mod on", "Off turns the whole mod off: no shapes drawn, no right-click options, no Shapes panel on the map. Your shapes are kept.",
                 Config::enabled)
             +toggle("Shapes panel", "The Shapes panel on the world map: every shape in the dimension shown, to hide, show or right-click. " +
-                "It docks under Sky's Map Exposer's bar.", Config::showPanel, on(mod))
+                "Drag it by its name to move it, or under another panel to dock it there.", Config::showPanel, on(mod))
             +button("All your shapes", "Shapes list…", "Show, hide, find, edit or delete them.") { minecraft.gui.setScreen(ShapeListScreen(screen)) }
             +group("Where shapes show") {
                 +toggle("On the world map", "Draw shapes on Xaero's World Map.", Config::showOnWorldMap, on(mod))
