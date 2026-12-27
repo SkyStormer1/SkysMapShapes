@@ -1,5 +1,7 @@
 package com.skystormer.skysmapshapes.gui
 
+import com.skystormer.skysmapshapes.VersionCompat
+import com.skystormer.skysmapshapes.isShown
 import com.mojang.blaze3d.platform.InputConstants
 import com.skystormer.skysmapshapes.Config
 import com.skystormer.skysmapshapes.Dimensions
@@ -73,7 +75,7 @@ object ShapesPanel {
 
         // Xaero zooms on the wheel before any widget hears of it; over the panel, it scrolls instead.
         ScreenMouseEvents.allowMouseScroll(screen).register { _, mouseX, mouseY, _, amount ->
-            if (popup == null && panel.visible && panel.isMouseOver(mouseX, mouseY)) {
+            if (popup == null && panel.isShown && panel.isMouseOver(mouseX, mouseY)) {
                 panel.scroll(amount)
                 false
             } else true
@@ -84,7 +86,7 @@ object ShapesPanel {
                 open.click(s, event.x(), event.y())
                 return@register false
             }
-            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && panel.visible && panel.isMouseOver(event.x(), event.y())) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && panel.isShown && panel.isMouseOver(event.x(), event.y())) {
                 panel.shapeAt(event.x(), event.y())?.let { popup = Popup.of(s, it, event.x().toInt(), event.y().toInt()) }
                 return@register false
             }
@@ -97,7 +99,7 @@ object ShapesPanel {
             } else true
         }
         // Drawn after everything else on the screen, so no panel or map element covers it.
-        ScreenEvents.afterExtract(screen).register { _, graphics, mouseX, mouseY, _ ->
+        VersionCompat.afterDrawing(screen) { graphics, mouseX, mouseY ->
             guard.run("draw a shape's menu", Unit) { popup?.draw(graphics, mouseX, mouseY) }
             if (guard.broken) popup = null
         }
@@ -130,8 +132,13 @@ object ShapesPanel {
     class Panel(screen: Screen) : DockPanel(screen, "skysmapshapes:panel", TITLE) {
 
         // The panel goes, not the game, when something in it fails: all it does starts at one of these two.
+        //? if >=26.4 {
+        /*override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+            guard.run("draw the Shapes panel", Unit) { super.extractWidgetRenderState(graphics) }
+        *///?} else {
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
             guard.run("draw the Shapes panel", Unit) { super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick) }
+        //?}
             if (guard.broken) {
                 visible = false
                 // Out of the share too, or it still covers the panels behind it.

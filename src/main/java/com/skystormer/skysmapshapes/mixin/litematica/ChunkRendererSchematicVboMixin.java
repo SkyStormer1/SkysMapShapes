@@ -1,12 +1,19 @@
 package com.skystormer.skysmapshapes.mixin.litematica;
 
 import com.skystormer.skysmapshapes.SpawnProofing;
-import fi.dy.masa.litematica.render.schematic.BlockModelRendererSchematic;
 import fi.dy.masa.litematica.render.schematic.ChunkMeshDataSchematic;
 import fi.dy.masa.litematica.render.schematic.ChunkRenderDataSchematic;
+//? if >=26.4 {
+/*import fi.dy.masa.litematica.render.schematic.ChunkRenderDispatcherBufferPack;
+import fi.dy.masa.litematica.render.schematic.block.BlockModelRendererSchematic;
+import fi.dy.masa.litematica.render.schematic.block.FluidModelRendererSchematic;
+import fi.dy.masa.litematica.render.schematic.block.IBlockOutputSchematic;
+*///?} else {
+import fi.dy.masa.litematica.render.schematic.BlockModelRendererSchematic;
 import fi.dy.masa.litematica.render.schematic.ChunkRenderDispatcherBuffers;
 import fi.dy.masa.litematica.render.schematic.FluidModelRendererSchematic;
 import fi.dy.masa.litematica.render.schematic.IBlockOutputSchematic;
+//?}
 import fi.dy.masa.litematica.util.OverlayType;
 import fi.dy.masa.malilib.util.position.IntBoundingBox;
 import fi.dy.masa.malilib.util.position.LayerRange;
@@ -18,6 +25,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -42,7 +50,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "fi.dy.masa.litematica.render.schematic.ChunkRendererSchematicVbo", remap = false)
 public abstract class ChunkRendererSchematicVboMixin {
 
-    private static final String REBUILD = "rebuildChunk(Lfi/dy/masa/litematica/render/schematic/ChunkRenderTaskSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkRenderDispatcherBuffers;)V";
+    // Litematica's names for the same things: its block renderers moved, and its buffers were renamed, with 26.4.
+    //? if >=26.4 {
+    /*private static final String BLOCK = "Lfi/dy/masa/litematica/render/schematic/block/";
+    private static final String BUFFERS = "Lfi/dy/masa/litematica/render/schematic/ChunkRenderDispatcherBufferPack;";
+    @Unique
+    private static final Class<?> BUFFERS_CLASS = ChunkRenderDispatcherBufferPack.class;
+    *///?} else {
+    private static final String BLOCK = "Lfi/dy/masa/litematica/render/schematic/";
+    private static final String BUFFERS = "Lfi/dy/masa/litematica/render/schematic/ChunkRenderDispatcherBuffers;";
+    @Unique
+    private static final Class<?> BUFFERS_CLASS = ChunkRenderDispatcherBuffers.class;
+    //?}
+
+    private static final String REBUILD = "rebuildChunk(Lfi/dy/masa/litematica/render/schematic/ChunkRenderTaskSchematic;" + BUFFERS + ")V";
 
     /**
      * The layers to filter the current box's blocks by, when it is walked whole for a spot; null
@@ -69,7 +90,7 @@ public abstract class ChunkRendererSchematicVboMixin {
             for (java.lang.reflect.Method method : getClass().getDeclaredMethods()) {
                 if (method.getName().equals("renderBlocksAndOverlay") && method.getReturnType() == void.class
                         && java.util.Arrays.equals(method.getParameterTypes(), new Class<?>[]{BlockModelRendererSchematic.class, FluidModelRendererSchematic.class,
-                                BlockPos.class, ChunkRenderDataSchematic.class, ChunkMeshDataSchematic.class, ChunkRenderDispatcherBuffers.class,
+                                BlockPos.class, ChunkRenderDataSchematic.class, ChunkMeshDataSchematic.class, BUFFERS_CLASS,
                                 IBlockOutputSchematic.class, Vec3.class, VisGraph.class})) known = true;
             }
             skysmapshapes$filters = known;
@@ -106,24 +127,24 @@ public abstract class ChunkRendererSchematicVboMixin {
     }
 
     @Inject(
-            method = "renderOverlay(Lfi/dy/masa/litematica/util/OverlayType;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;ZLfi/dy/masa/litematica/render/schematic/ChunkRenderDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkMeshDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkRenderDispatcherBuffers;)V",
+            method = "renderOverlay(Lfi/dy/masa/litematica/util/OverlayType;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;ZLfi/dy/masa/litematica/render/schematic/ChunkRenderDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkMeshDataSchematic;" + BUFFERS + ")V",
             at = @At("HEAD"),
             cancellable = true,
             require = 0
     )
     private void skysmapshapes$ownOverlayOnSpawnProofing(OverlayType type, BlockPos pos, BlockState stateSchematic, boolean missing,
-            ChunkRenderDataSchematic data, ChunkMeshDataSchematic mesh, ChunkRenderDispatcherBuffers buffers, CallbackInfo ci) {
+            ChunkRenderDataSchematic data, ChunkMeshDataSchematic mesh, @Coerce Object buffers, CallbackInfo ci) {
         if (SpawnProofing.ownsLitematicaOverlay(pos, stateSchematic.isAir())) ci.cancel();
     }
 
     @Inject(
-            method = "renderBlocksAndOverlay(Lfi/dy/masa/litematica/render/schematic/BlockModelRendererSchematic;Lfi/dy/masa/litematica/render/schematic/FluidModelRendererSchematic;Lnet/minecraft/core/BlockPos;Lfi/dy/masa/litematica/render/schematic/ChunkRenderDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkMeshDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkRenderDispatcherBuffers;Lfi/dy/masa/litematica/render/schematic/IBlockOutputSchematic;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/chunk/VisGraph;)V",
+            method = "renderBlocksAndOverlay(" + BLOCK + "BlockModelRendererSchematic;" + BLOCK + "FluidModelRendererSchematic;Lnet/minecraft/core/BlockPos;Lfi/dy/masa/litematica/render/schematic/ChunkRenderDataSchematic;Lfi/dy/masa/litematica/render/schematic/ChunkMeshDataSchematic;" + BUFFERS + BLOCK + "IBlockOutputSchematic;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/chunk/VisGraph;)V",
             at = @At("HEAD"),
             cancellable = true,
             require = 0
     )
     private void skysmapshapes$hideGhostBlockOnSpawnProofing(BlockModelRendererSchematic blocks, FluidModelRendererSchematic fluids, BlockPos pos,
-            ChunkRenderDataSchematic data, ChunkMeshDataSchematic mesh, ChunkRenderDispatcherBuffers buffers, IBlockOutputSchematic output,
+            ChunkRenderDataSchematic data, ChunkMeshDataSchematic mesh, @Coerce Object buffers, IBlockOutputSchematic output,
             Vec3 offset, VisGraph visibility, CallbackInfo ci) {
         LayerRange layers = skysmapshapes$filterLayers;
         if (layers != null && !layers.isPositionWithinRange(pos)) {

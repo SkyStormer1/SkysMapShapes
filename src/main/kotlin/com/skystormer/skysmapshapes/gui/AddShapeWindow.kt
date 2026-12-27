@@ -1,5 +1,8 @@
 package com.skystormer.skysmapshapes.gui
 
+import com.skystormer.skysmapshapes.VersionCompat
+import com.skystormer.skysmapshapes.drawInPanel
+import com.skystormer.skysmapshapes.isShown
 import com.mojang.blaze3d.platform.InputConstants
 import com.skystormer.skysmapshapes.Colours
 import com.skystormer.skysmapshapes.Config
@@ -116,6 +119,9 @@ object AddShapeWindow {
     private var button: MouseButtonInfo? = null
     private var screenMouseX = 0
     private var screenMouseY = 0
+    /** Where it is in the window's own units, however the panel is scaled. */
+    private var panelMouseX = 0
+    private var panelMouseY = 0
     private val widgets = ArrayList<AbstractWidget>()
     private val boxes = LinkedHashMap<String, EditBox>()
     private var syncing = false
@@ -397,8 +403,8 @@ object AddShapeWindow {
         }
         ScreenMouseEvents.allowMouseScroll(map).register { s, mx, my, _, _ -> !(screen === s && inside(mx, my)) }
         ScreenKeyboardEvents.allowKeyPress(map).register { s, event -> if (screen === s) safely(false) { key(event) } else true }
-        ScreenEvents.afterExtract(map).register { s, graphics, mx, my, _ ->
-            if (screen === s) safely(Unit) { if (failed) close() else frame(graphics, mx, my) }
+        VersionCompat.afterDrawing(map) { graphics, mx, my ->
+            if (screen === map) safely(Unit) { if (failed) close() else frame(graphics, mx, my) }
         }
         ScreenEvents.remove(map).register { s -> if (screen === s) close() }
     }
@@ -713,7 +719,7 @@ object AddShapeWindow {
             button = event.buttonInfo()
             return event.button() == InputConstants.MOUSE_BUTTON_LEFT
         }
-        if (Screens.getWidgets(s).any { it.visible && it.isMouseOver(mx, my) }) return true
+        if (Screens.getWidgets(s).any { it.isShown && it.isMouseOver(mx, my) }) return true
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false
         if (tracking && onItsMap()) {
             tracking = false
@@ -957,9 +963,15 @@ object AddShapeWindow {
             mine["top"] = maxOf(0, screen.height - height)
         }
 
+        //? if >=26.4 {
+        /*override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+            try {
+                super.extractWidgetRenderState(graphics)
+        *///?} else {
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
             try {
                 super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick)
+        //?}
             } catch (e: Throwable) {
                 // Closed once the screen has gone through its widgets, not in the middle of it.
                 Log.error("The add shape window failed, and is closed", e)
@@ -985,6 +997,8 @@ object AddShapeWindow {
             val font = font()
             screenMouseX = mouseX
             screenMouseY = mouseY
+            panelMouseX = lx
+            panelMouseY = ly
             if (ly in 0 until ROW && lx in 0 until baseWidth) graphics.fill(0, 0, baseWidth, ROW, 0x30FFFFFF)
             val title = (if (open) "- " else "+ ") + (if (existing == null) "Add shape" else "Edit shape")
             graphics.text(font, title, 3, 2, WHITE, false)
@@ -1004,7 +1018,7 @@ object AddShapeWindow {
             lines.take(3).forEachIndexed { i, line ->
                 graphics.text(font, line, PAD, hintTop + i * LINE, if (AddShapeWindow.message != null) 0xFFFFD27A.toInt() else LABEL, false)
             }
-            for (widget in widgets) widget.extractRenderState(graphics, lx, ly, partialTick)
+            for (widget in widgets) widget.drawInPanel(graphics, lx, ly, partialTick)
         }
 
         override fun clickLocal(lx: Double, ly: Double): Click {
@@ -1028,9 +1042,13 @@ object AddShapeWindow {
             active = enabled
         }
 
+        //? if >=26.4 {
+        /*override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+        *///?} else {
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        //?}
             val font = font()
-            val hovered = isMouseOver(mouseX.toDouble(), mouseY.toDouble())
+            val hovered = isMouseOver(panelMouseX.toDouble(), panelMouseY.toDouble())
             val on = lit()
             if (swatch != null) {
                 if (on) graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, WHITE)

@@ -91,11 +91,19 @@ public abstract class GuiMapMixin implements MapCamera {
             require = 0
     )
     private void skysmapshapes$drawShapes(
+            //? if >=26.4 {
+            /*GuiGraphicsExtractor graphics, CallbackInfo ci,
+            *///?} else {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci,
+            //?}
             @Local(name = "matrix") Matrix4f matrix,
             @Local(name = "flooredCameraX") int flooredCameraX,
             @Local(name = "flooredCameraZ") int flooredCameraZ
     ) {
+        //? if >=26.4 {
+        /*int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        *///?}
         // Hover is worked out only while no menu is open, so the outline a menu is for stays lit; and
         // never through a panel or a button, whose own clicks and tooltips the mouse is for.
         boolean onMap = rightClickMenu != null || !ShapeHover.covered((Screen) (Object) this, mouseX, mouseY);
@@ -104,7 +112,13 @@ public abstract class GuiMapMixin implements MapCamera {
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
+    //? if >=26.4 {
+    /*private void skysmapshapes$drawTooltip(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+    *///?} else {
     private void skysmapshapes$drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    //?}
         if (viewed == null && rightClickMenu == null) ShapeHover.INSTANCE.drawTooltip(graphics, mouseX, mouseY);
         // Hover text for the lines this mod adds to the menu, which Xaero's own options cannot carry.
         MenuTips.INSTANCE.draw(graphics, mouseX, mouseY, rightClickMenu);
