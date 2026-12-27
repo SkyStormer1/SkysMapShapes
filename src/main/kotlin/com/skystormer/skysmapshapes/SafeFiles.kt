@@ -1,5 +1,6 @@
 package com.skystormer.skysmapshapes
 
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
@@ -18,16 +19,28 @@ object SafeFiles {
     fun write(path: Path, bytes: ByteArray) {
         Files.createDirectories(path.parent)
         val temporary = path.resolveSibling(path.fileName.toString() + ".tmp")
-        // On the disk before the swap: else a power cut just after it can leave the file empty.
         FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING).use { out ->
             val buffer = ByteBuffer.wrap(bytes)
             while (buffer.hasRemaining()) out.write(buffer)
+            // On the disk before it takes the old one's place, or a power cut could leave neither.
             out.force(true)
         }
+        // Windows refuses while something else has the file open (a virus scanner, a backup): over in a moment.
+        for (tries in 1..MOVE_TRIES) {
+            try {
+                return move(temporary, path)
+            } catch (e: IOException) {
+                if (tries == MOVE_TRIES) throw e
+                Thread.sleep(MOVE_WAIT)
+            }
+        }
+    }
+
+    private fun move(from: Path, to: Path) {
         try {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
@@ -50,4 +63,7 @@ object SafeFiles {
         Log.error("Could not keep a copy of $path", e)
         null
     }
+
+    private const val MOVE_TRIES = 5
+    private const val MOVE_WAIT = 50L
 }

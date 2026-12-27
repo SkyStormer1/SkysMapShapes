@@ -278,4 +278,16 @@ class StoreTest {
             Config.presets = before
         }
     }
+
+    /** Windows does not let a file be put in the place of one that is held open: a virus scanner's moment is waited out. */
+    @Test
+    fun aFileHeldOpenForAMomentIsStillSaved(@TempDir folder: Path) {
+        val file = folder.resolve("settings.json")
+        Files.writeString(file, "old")
+        val held = java.io.RandomAccessFile(file.toFile(), "r")
+        val letGo = Thread { Thread.sleep(60); held.close() }.also { it.start() }
+        SafeFiles.writeString(file, "new")
+        letGo.join()
+        assertEquals("new", Files.readString(file))
+    }
 }
