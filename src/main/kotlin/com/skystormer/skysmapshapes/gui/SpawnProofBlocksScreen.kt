@@ -94,8 +94,15 @@ class SpawnProofBlocksScreen(private val parent: Screen?) : Screen(Component.lit
     private fun rows(): Int = (shown.size + columns - 1) / columns
     private fun maxScroll(): Int = maxOf(0, rows() - visibleRows)
 
+    //? if >=26.4 {
+    /*override fun extractRenderState(graphics: GuiGraphicsExtractor) {
+        super.extractRenderState(graphics)
+        val mouseX = graphics.mouseX()
+        val mouseY = graphics.mouseY()
+    *///?} else {
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+    //?}
         graphics.centeredText(font, Component.literal("Accepted blocks: ${accepted.size}  (green = accepted, click to switch)"),
             width / 2, 8, 0xFFFFFFFF.toInt())
 

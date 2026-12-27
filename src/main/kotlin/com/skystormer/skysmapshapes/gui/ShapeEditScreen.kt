@@ -325,15 +325,13 @@ class ShapeEditScreen private constructor(
 
         // Keep, undo, and the one that throws it away, always in the same places.
         val keep = Button.builder(Component.literal(if (existing == null) "Add" else "Save")) { save() }
-        val extra: Button.Builder? =
-            if (existing != null) Button.builder(Component.literal("Delete…")) { MapMenus.confirmDelete(parent, existing) } else null
-        if (extra == null) {
+        if (existing == null) {
             val half = (WIDTH - GAP) / 2
             addRenderableWidget(keep.bounds(left, y, half, row).build())
             addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + half + GAP, y, WIDTH - half - GAP, row).build())
         } else {
             addRenderableWidget(keep.bounds(left, y, third, row).build())
-            addRenderableWidget(extra.bounds(left + third + GAP, y, third, row).build())
+            addRenderableWidget(Button.builder(Component.literal("Delete…")) { MapMenus.confirmDelete(parent, existing) }.bounds(left + third + GAP, y, third, row).build())
             addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(left + (third + GAP) * 2, y, third, row).build())
         }
     }

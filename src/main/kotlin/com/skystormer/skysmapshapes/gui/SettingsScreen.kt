@@ -1,5 +1,6 @@
 package com.skystormer.skysmapshapes.gui
 
+import com.skystormer.skysmapshapes.VersionCompat
 import com.skystormer.skysmapshapes.Colours
 import com.skystormer.skysmapshapes.Config
 import com.skystormer.skysmapshapes.MiniHudShapes
@@ -14,7 +15,6 @@ import me.shedaniel.clothconfig2.gui.entries.SelectionListEntry
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 import java.lang.ref.WeakReference
 import kotlin.reflect.KMutableProperty0
@@ -150,7 +150,7 @@ object SettingsScreen {
 
         /** Presses the Reset button of [row], its last one. */
         private fun reset(row: AbstractConfigListEntry<*>) {
-            row.children().filterIsInstance<Button>().lastOrNull()?.onPress(KeyEvent(0, 0, 0))
+            row.children().filterIsInstance<Button>().lastOrNull()?.onPress(VersionCompat.NO_KEY)
         }
 
         // ---- Light levels and spawn proofing ----

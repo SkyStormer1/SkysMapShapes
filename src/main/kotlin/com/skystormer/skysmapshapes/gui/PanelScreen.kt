@@ -23,8 +23,13 @@ abstract class PanelScreen(protected val parent: Screen?, title: Component) : Sc
 
     protected val left: Int get() = width / 2 - columnWidth / 2
 
+    //? if >=26.4 {
+    /*override fun extractBackground(graphics: GuiGraphicsExtractor) {
+        super.extractBackground(graphics)
+    *///?} else {
     override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.extractBackground(graphics, mouseX, mouseY, partialTick)
+    //?}
         graphics.fill(left - margin, 2, left + columnWidth + margin, height - 2, PANEL)
     }
 

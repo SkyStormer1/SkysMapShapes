@@ -50,7 +50,7 @@ object ShapeHover {
      */
     @JvmStatic
     fun covered(screen: Screen, mouseX: Int, mouseY: Int): Boolean = guard.run("tell what the mouse is over on the map", false) {
-        ShapesPanel.menuOpen || Screens.getWidgets(screen).any { it.visible && it.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) }
+        ShapesPanel.menuOpen || Screens.getWidgets(screen).any { it.isShown && it.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) }
     }
 
     private val guard = Guard("hovering outlines is off")
