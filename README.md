@@ -72,7 +72,7 @@ MiniHUD is optional. When it is installed, this mod and MiniHUD work as one:
 - **Edit** on a MiniHUD shape opens MiniHUD's own Shape Editor on it.
 - **Hide it where you want.** Right-click a MiniHUD shape for **Hide in both**, **Hide on the map
   only** or **Hide in MiniHUD only** (it goes from the world but stays on the map). In the shapes
-  list, **Hide…** on a MiniHUD shape has a switch for each. The **Hide all: MiniHUD** setting says
+  list, **Hide…** on a MiniHUD shape has a switch for each. The **Hide all: in MiniHUD too** setting says
   whether **Hide all** and **Show all** switch MiniHUD's shapes off and on in MiniHUD too.
 - **Delete it from MiniHUD**, which takes it off the map too.
 - **Make a shape in MiniHUD from the map.** When adding one, switch **Make it in** to MiniHUD, and
@@ -105,7 +105,7 @@ MiniHUD is optional. When it is installed, this mod and MiniHUD work as one:
   are drawn and placed whatever Litematica's render layers are set to. If something stops it working
   (MiniHUD's rendering or light overlay off, a light range too small, Litematica's rendering or Easy
   Place off, no blocks picked, no shape to proof), one chat line says what, with a **[Fix it]**
-  button, and the light levels screen lists every check with a **Fix** button each.
+  button, and the settings, under Light levels, list every check with a **Fix** button each.
 - **Share MiniHUD shapes too.** The shared shape carries MiniHUD's own kind of shape, the height it
   sits at and its sizes (how tall, which way it stands, a box's top and bottom, a spawn sphere's
   margin): someone with MiniHUD gets exactly the same shape in their world, and someone without it
@@ -159,7 +159,8 @@ Beacons, under three headings:
 2. [Fabric API](https://modrinth.com/mod/fabric-api) and
    [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin).
 3. [Xaero's World Map](https://modrinth.com/mod/xaeros-world-map) 1.47.0 or newer.
-4. **[This mod's jar](https://github.com/SkyStormer1/SkysMapShapes/releases/latest)**, into your
+4. [Cloth Config](https://modrinth.com/mod/cloth-config), for the settings screen.
+5. **[This mod's jar](https://github.com/SkyStormer1/SkysMapShapes/releases/latest)**, into your
    `mods` folder.
 
 Optional: [Xaero's Minimap](https://modrinth.com/mod/xaeros-minimap) for shapes on the minimap,
@@ -179,7 +180,7 @@ Client-side only: it does nothing on the server and works on any server you join
 | Edit or delete one | Right-click its outline or its label, or use the list |
 | Hide one for now | Right-click it → **Hide** (or a choice of where, for a MiniHUD shape), then **Show** it from the list |
 | Send one to your friends | Right-click it → **Share in chat…** |
-| Change the settings | Mod Menu → Sky's Map Shapes → cog |
+| Change the settings | **Set** on the **Shapes** panel, or Mod Menu → Sky's Map Shapes → cog; then **Save** |
 | Open the list with a key | Set one in Options → Controls → Sky's Map Shapes |
 
 Shapes live in `config/skysmapshapes/<server>.json`, and the settings in
