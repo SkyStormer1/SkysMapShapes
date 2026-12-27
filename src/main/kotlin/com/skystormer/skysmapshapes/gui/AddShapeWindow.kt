@@ -584,10 +584,8 @@ object AddShapeWindow {
         hintTop = y
         y += LINE * 3 + GAP
         val buttonWidth = (inner - GAP) / 2
-        widgets += Button.builder(Component.literal(if (existing == null) "Create" else "Save")) { commit() }
-            .bounds(x0, y, buttonWidth, 16).build()
-        widgets += Button.builder(Component.literal("Cancel")) { cancel() }
-            .bounds(x0 + buttonWidth + GAP, y, inner - buttonWidth - GAP, 16).build()
+        widgets += PanelButton(x0, y, buttonWidth, if (existing == null) "Create" else "Save") { commit() }
+        widgets += PanelButton(x0 + buttonWidth + GAP, y, inner - buttonWidth - GAP, "Cancel") { cancel() }
         y += 16 + GAP
         contentHeight = y - CONTENT_TOP
         sync(null)
@@ -1026,6 +1024,12 @@ object AddShapeWindow {
             clickInside(lx, ly)
             return Click.DONE
         }
+    }
+
+    /** One of the game's own buttons, which lights up by where the mouse is on the panel rather than on the screen. */
+    private class PanelButton(x: Int, y: Int, width: Int, label: String, press: () -> Unit) :
+        Button.Plain(x, y, width, 16, Component.literal(label), { press() }, DEFAULT_NARRATION) {
+        override fun isHovered(): Boolean = isMouseOver(panelMouseX.toDouble(), panelMouseY.toDouble())
     }
 
     /** A small switch in the style of the map panels: lit when on, or a colour swatch. */

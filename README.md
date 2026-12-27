@@ -201,8 +201,9 @@ Shapes live in `config/skysmapshapes/<server>.json`, and the settings in
 ./gradlew build
 ```
 
-The jar lands in `build/libs`. `./gradlew runClient` starts a development client;
-`./gradlew runClient -PnotIde` does the same without Minecraft's development-environment flag,
+This builds a jar for each Minecraft version, in `versions/<version>/build/libs`.
+`./gradlew :26.3:runClient` starts a development client for one of them;
+`./gradlew :26.3:runClient -PnotIde` does the same without Minecraft's development-environment flag,
 which MaLiLib (MiniHUD's library) switches on and which crashes some graphics drivers.
 
 ## Licence
