@@ -34,13 +34,15 @@
     "skysmapshapes.xaero.mixins.json",
     "skysmapshapes.minimap.mixins.json",
     "skysmapshapes.minihud.mixins.json",
-    "skysmapshapes.litematica.mixins.json"
+    "skysmapshapes.litematica.mixins.json",
+    "skysmapshapes.settings.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
     "fabric-language-kotlin": ">=${fabric_kotlin_version}",
     "xaeroworldmap": ">=1.47.0",
+    "cloth-config": ">=${cloth_config_version}",
     "minecraft": "${minecraft_version}",
     "java": ">=${java_version}"
   },

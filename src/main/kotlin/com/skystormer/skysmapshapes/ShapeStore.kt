@@ -177,7 +177,7 @@ object ShapeStore {
     private fun saveLeft() {
         left.entries.removeIf { (path, text) ->
             try {
-                SafeFiles.writeString(path, text)
+                SafeFiles.writeString(path, text, tries = 1)
                 Log.info("Saved the shapes of a world left before: {}", path.fileName)
                 true
             } catch (e: Exception) {
@@ -807,7 +807,8 @@ object ShapeStore {
             return
         }
         try {
-            SafeFiles.writeString(path, text())
+            // One that failed is tried again every few seconds: the game does not wait for it each time.
+            if (unsaved) SafeFiles.writeString(path, text(), tries = 1) else SafeFiles.writeString(path, text())
             if (unsaved) Say.tell("Your shapes are saved again.")
             unsaved = false
         } catch (e: Exception) {

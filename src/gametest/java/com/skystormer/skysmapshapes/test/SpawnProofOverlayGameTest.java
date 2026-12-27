@@ -86,30 +86,10 @@ public class SpawnProofOverlayGameTest implements FabricClientGameTest {
             if (covered != spots - 1 || uncovered != spots) throw new AssertionError("the spot did not come and go");
             if (before != afterCover || before != afterUncover) throw new AssertionError("a new placement was made instead of changing it in place");
 
-            // The settings: the main screen and the new light levels screen, checked to fit.
-            context.setScreen(() -> new com.skystormer.skysmapshapes.gui.ConfigScreen(null));
+            // The settings screen opens.
+            context.setScreen(() -> com.skystormer.skysmapshapes.gui.SettingsScreen.INSTANCE.create(null));
             context.waitTicks(5);
             context.takeScreenshot("settings-main");
-            context.setScreen(() -> new com.skystormer.skysmapshapes.gui.LightLevelsScreen(null));
-            context.waitTicks(5);
-            context.takeScreenshot("settings-light-levels");
-            String problem = context.computeOnClient(c -> {
-                var screen = c.gui.screen();
-                var all = screen.children().stream().filter(w -> w instanceof net.minecraft.client.gui.components.AbstractWidget)
-                        .map(w -> (net.minecraft.client.gui.components.AbstractWidget) w).toList();
-                // The footer's two buttons stay put; settings scrolled down under them are out of sight, not overlapping.
-                int footer = all.get(0).getY();
-                var widgets = all.stream().filter(w -> w == all.get(0) || w == all.get(1) || w.getBottom() <= footer).toList();
-                for (var w : widgets) {
-                    if (w.getX() < 0 || w.getRight() > screen.width) return w.getMessage().getString() + " runs off the side";
-                    for (var o : widgets) {
-                        if (o != w && w.getRectangle().intersects(o.getRectangle())) return w.getMessage().getString() + " overlaps " + o.getMessage().getString();
-                    }
-                }
-                return null;
-            });
-            LOG.info("light levels screen layout: {}", problem == null ? "fits" : problem);
-            if (problem != null) throw new AssertionError(problem);
             context.setScreen(() -> null);
             context.waitTicks(5);
 

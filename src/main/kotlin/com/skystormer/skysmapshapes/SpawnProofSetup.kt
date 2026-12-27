@@ -14,7 +14,7 @@ import net.minecraft.world.item.BlockItem
  *
  * Told two ways: once in chat when spawn proofing is switched on and something is in the way
  * ([tick]), with a `[Fix it]` that runs `/skysmapshapes fix <check>` ([fixFromCommand]); and as the
- * Setup lines at the top of the light levels screen. Nothing in MiniHUD or Litematica is ever
+ * Setup lines on the settings screen. Nothing in MiniHUD or Litematica is ever
  * changed except on a click.
  *
  * MiniHUD's options are read by reflection, as the rest of the mod does; Litematica's through

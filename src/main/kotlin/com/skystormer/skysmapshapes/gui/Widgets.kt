@@ -3,8 +3,10 @@ package com.skystormer.skysmapshapes.gui
 import com.skystormer.skysmapshapes.Colours
 import com.skystormer.skysmapshapes.Config
 import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.components.AbstractSliderButton
 import net.minecraft.client.gui.components.CycleButton
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.network.chat.Component
 import kotlin.math.roundToInt
 
@@ -34,9 +36,27 @@ internal object Widgets {
         if (nameOnly) builder.displayOnlyValue()
         return builder.create(x, y, width, height, Component.literal(label)) { _, value -> onChange(value) }
     }
+
+    /** A slider from 0 to 1, showing [text] of its value. */
+    class Slider(
+        x: Int, y: Int, width: Int, initial: Double, private val text: (Double) -> String, explanation: String,
+        height: Int = ROW,
+        private val onChange: (Double) -> Unit,
+    ) : AbstractSliderButton(x, y, width, height, Component.empty(), initial) {
+        init {
+            updateMessage()
+            setTooltip(Tooltip.create(Component.literal(explanation)))
+        }
+
+        override fun updateMessage() {
+            message = Component.literal(text(value))
+        }
+
+        override fun applyValue() = onChange(value)
+    }
 }
 
-/** Outline thickness, from [Config.MIN_LINE_WIDTH] to [Config.MAX_LINE_WIDTH] pixels in half-pixel steps, on a [ConfigScreen.Slider]. */
+/** Outline thickness, from [Config.MIN_LINE_WIDTH] to [Config.MAX_LINE_WIDTH] pixels in half-pixel steps, on a [Widgets.Slider]. */
 internal object Thickness {
 
     private const val STEP = 0.5f

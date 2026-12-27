@@ -209,7 +209,7 @@ class ShapeEditScreen private constructor(
         }
         y += row + GAP
 
-        addRenderableWidget(ConfigScreen.Slider(left, y, WIDTH, Thickness.toSlider(lineWidth), { "Thickness: ${Thickness.format(Thickness.of(it))}" },
+        addRenderableWidget(Widgets.Slider(left, y, WIDTH, Thickness.toSlider(lineWidth), { "Thickness: ${Thickness.format(Thickness.of(it))}" },
             "How thick this shape's outline is drawn, whatever the zoom. The Thickness scale in the settings makes every shape thicker or thinner at once.", row) {
             lineWidth = Thickness.of(it)
         })

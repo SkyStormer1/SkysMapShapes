@@ -321,7 +321,7 @@ object ShapesPanel {
         override fun clickLocal(lx: Double, ly: Double): Click {
             if (ly < ROW) {
                 when {
-                    over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(ConfigScreen(screen))
+                    over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(SettingsScreen.create(screen))
                     over(lx, hideLeft, HIDE) -> toggleHide()
                     // The title: a drag moves the panel, a click without one folds it (on release).
                     else -> return Click.MOVE

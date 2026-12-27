@@ -1,5 +1,6 @@
 package com.skystormer.skysmapshapes
 
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
@@ -15,23 +16,36 @@ import kotlin.io.path.name
  */
 object SafeFiles {
 
-    fun write(path: Path, bytes: ByteArray) {
+    /** Saves [bytes] as [path], putting the file in place in up to [tries] tries: once will do for a save that is tried again later anyway. */
+    fun write(path: Path, bytes: ByteArray, tries: Int = MOVE_TRIES) {
         Files.createDirectories(path.parent)
         val temporary = path.resolveSibling(path.fileName.toString() + ".tmp")
-        // On the disk before the swap: else a power cut just after it can leave the file empty.
         FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING).use { out ->
             val buffer = ByteBuffer.wrap(bytes)
             while (buffer.hasRemaining()) out.write(buffer)
+            // On the disk before it takes the old one's place, or a power cut could leave neither.
             out.force(true)
         }
-        try {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+        // Windows refuses while something else has the file open (a virus scanner, a backup): over in a moment.
+        for (i in 1..tries) {
+            try {
+                return move(temporary, path)
+            } catch (e: IOException) {
+                if (i == tries) throw e
+                Thread.sleep(MOVE_WAIT)
+            }
         }
     }
 
-    fun writeString(path: Path, text: String) = write(path, text.toByteArray(Charsets.UTF_8))
+    private fun move(from: Path, to: Path) {
+        try {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: AtomicMoveNotSupportedException) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    fun writeString(path: Path, text: String, tries: Int = MOVE_TRIES) = write(path, text.toByteArray(Charsets.UTF_8), tries)
 
     /**
      * Copies [path] beside itself, named for when, so nothing in it is lost once it is written over.
@@ -50,4 +64,7 @@ object SafeFiles {
         Log.error("Could not keep a copy of $path", e)
         null
     }
+
+    private const val MOVE_TRIES = 5
+    private const val MOVE_WAIT = 100L
 }
