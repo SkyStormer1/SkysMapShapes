@@ -12,6 +12,7 @@ import com.skystormer.skysmapshapes.MiniHudShapes
 import com.skystormer.skysmapshapes.Shape
 import com.skystormer.skysmapshapes.ShapeStore
 import com.skystormer.skysmapshapes.Worlds
+import me.shedaniel.clothconfig2.gui.AbstractConfigScreen
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.CycleButton
@@ -248,7 +249,9 @@ class ShapeListScreen(parent: Screen?) : PanelScreen(parent, Component.literal("
         try {
             val player = minecraft.player ?: return
             val session = WorldMapSession.getCurrentSession() ?: return Log.warn("Go to: Xaero's world map has no session yet")
-            val map = GuiMap(null, null, session.mapProcessor, player)
+            // Settings changed and not saved yet are come back to when the map is closed, not dropped.
+            val back = takeIf { (parent as? AbstractConfigScreen)?.isEdited == true }
+            val map = GuiMap(back, back, session.mapProcessor, player)
             (map as Any as? MapCamera)?.skysmapshapesCentreOn(x, z) ?: Log.warn("Go to: the world map hook is missing")
             minecraft.gui.setScreen(map)
         } catch (e: Throwable) {

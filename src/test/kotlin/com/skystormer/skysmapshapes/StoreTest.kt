@@ -2,6 +2,7 @@ package com.skystormer.skysmapshapes
 
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -285,6 +286,10 @@ class StoreTest {
         val file = folder.resolve("settings.json")
         Files.writeString(file, "old")
         val held = java.io.RandomAccessFile(file.toFile(), "r")
+        if ("win" in System.getProperty("os.name").lowercase()) {
+            assertThrows(java.io.IOException::class.java) { SafeFiles.writeString(file, "too soon", tries = 1) }
+            assertEquals("old", Files.readString(file))
+        }
         val letGo = Thread { Thread.sleep(60); held.close() }.also { it.start() }
         SafeFiles.writeString(file, "new")
         letGo.join()
